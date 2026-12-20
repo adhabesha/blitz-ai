@@ -1,13 +1,17 @@
 import{h,add,api,copy,copyBox}from"./ui.js";
 
 // Ad creative: brief, video scripts and finished ad copy for paid social.
-let ui={},out;
+let ui={},out,workspace;
+export function fillCreative(d){
+  for(const k of ["product","offer","winners","audience","country","objective"])if(d[k]!=null)ui[k].value=d[k];
+}
 const lab=(t,el,cls)=>{const l=h("label",cls||null,t);l.appendChild(el);return l};
 const inp=(ph,max)=>{const i=h("input");if(ph)i.placeholder=ph;if(max)i.maxLength=max;return i};
 const sel=(opts)=>{const s=h("select");for(const[v,l]of opts){const o=h("option",null,l);o.value=v;s.appendChild(o)}return s};
 const area=(ph,rows)=>{const t=h("textarea");t.rows=rows||2;t.placeholder=ph;return t};
 
-export function mountAdCreative(root,getWinners){
+export function mountAdCreative(root,getWinners,hooks){
+  workspace=hooks;
   root.innerHTML="";
   const w=h("div","wide");root.appendChild(w);
   w.appendChild(h("p","bz-note","Writes a creative brief, timed video scripts and finished ad copy. AI writes the draft: check every claim, price and result before you run it."));
@@ -40,12 +44,12 @@ export function refresh(){
 
 async function run(){
   if(ui.product.value.trim().length<3){ui.msg.textContent="Describe what you are advertising.";return}
-  ui.go.disabled=true;ui.msg.textContent="Writing the brief, scripts and ads (about 20 seconds)…";out.innerHTML="";
+  workspace?.lock(true);ui.go.disabled=true;ui.msg.textContent="Writing the brief, scripts and ads (about 20 seconds)…";out.innerHTML="";
   try{
     const r=await api("POST","/api/adcreative",{product:ui.product.value,offer:ui.offer.value,audience:ui.audience.value,platform:ui.platform.value,objective:ui.objective.value,tone:ui.tone.value,count:parseInt(ui.count.value)||3,country:ui.country.value,proof:ui.proof.value,winners:ui.winners.value});
-    ui.msg.textContent="Done. Edit anything, then copy it or send an ad to Run ads.";draw(r);
+    workspace?.generated(r);ui.msg.textContent="Done. Edit anything, then copy it or send an ad to Run ads.";draw(r);
   }catch(e){ui.msg.textContent=e.message}
-  ui.go.disabled=false;
+  ui.go.disabled=false;workspace?.lock(false);
 }
 const list=a=>(a||[]).filter(Boolean).map(x=>"- "+x).join("\n");
 function briefText(b){
@@ -54,7 +58,7 @@ function briefText(b){
 function scriptText(c){
   return(c.script||[]).map(s=>"["+(s.time||"")+"]\nVisual: "+(s.visual||"")+"\nVoiceover: "+(s.voiceover||"")+"\nOn-screen text: "+(s.onScreen||"")).join("\n\n");
 }
-function draw(r){
+export function draw(r){
   out.innerHTML="";
   const b=r.brief||{},bc=h("div","bz-card");bc.style.marginTop="16px";
   bc.appendChild(h("h3",null,"Creative brief"));
@@ -74,9 +78,16 @@ function draw(r){
     if(c.staticIdea)card.appendChild(copyBox("Static image ad idea",c.staticIdea,true));
     const row=h("div","apply-row"),all=h("button","bz-btn ghost","Copy whole concept"),use=h("button","bz-btn","Use in Run ads");
     all.onclick=()=>copy("CONCEPT "+(i+1)+": "+(c.angle||"")+"\nHook: "+(c.hook||"")+"\n\n"+st.ta.value+"\n\nHeadline: "+head.ta.value+"\nPrimary text: "+prim.ta.value+"\nDescription: "+desc.ta.value+"\nButton: "+((c.adCopy||{}).cta||"")+(c.staticIdea?"\n\nStatic idea: "+c.staticIdea:""),all);
-    use.onclick=()=>{window.__bzAdDraft={head:head.ta.value.slice(0,40),prim:prim.ta.value.slice(0,125),desc:desc.ta.value.slice(0,30),cta:(c.adCopy||{}).cta||"LEARN_MORE",topic:ui.product.value};
+    use.onclick=()=>{const draft={head:head.ta.value.slice(0,40),prim:prim.ta.value.slice(0,125),desc:desc.ta.value.slice(0,30),cta:(c.adCopy||{}).cta||"LEARN_MORE",topic:ui.product.value};
+      if(workspace)return workspace.use(draft,"paid");
+      window.__bzAdDraft=draft;
       document.dispatchEvent(new CustomEvent("bz-goto",{detail:{kind:"runads"}}))};
-    add(row,all,use);use.style.marginLeft="8px";card.appendChild(row);
+    add(row,all,use);use.style.marginLeft="8px";
+    if(workspace){
+      const post=h("button","bz-btn ghost","Use in Publish to all");
+      post.onclick=()=>workspace.use({head:head.ta.value,prim:prim.ta.value,desc:desc.ta.value,topic:ui.product.value},"post");
+      add(row,post);
+    }card.appendChild(row);
     card.appendChild(h("p","bz-mut","Use in Run ads fills the headline, text and button of a new campaign. It is created paused, and you still add the image and budget."));
     out.appendChild(card);
   });

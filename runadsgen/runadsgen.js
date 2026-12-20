@@ -1,54 +1,22 @@
-// Run Ads General: strategy, 4-week plan, 90-day plan and ad script for ANY connected account.
+import {api,copy} from "/static/ui.js";
+import {activeCompany,coId} from "/static/workspace.js";
+import {linksPanel,setupGuide,launchHelp,checklist} from "./guide.js";
+import {performancePanel,crmSummary,weeklySummary} from "./results.js";
 const $ = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
 const add = (p, ...k) => { for (const x of k) if (x) p.appendChild(x); return p; };
 const num = v => { const n = parseFloat(String(v).replace(/,/g, "")); return isFinite(n) ? n : 0; };
 
-let ov = null, ctx = null, state = null, loaded = false, err = "", busy = "", apiFn = null, saveT = null, scriptBusy = false;
+let ov,ctx,state,auth,err="",busy="",scriptBusy=false;
 const ui = { open: new Set(["f", "1"]), entry: { week: 1, channel: "", days: 7 } };
 const fresh = () => ({ v: 1, brief: { name: "", url: "", goal: "leads", audience: "", countries: "", currency: "USD", budget: 0, cap: 0, target: 0, title: "", text: "", notes: "", picked: {}, manual: {} }, plan: null, weeks: [], phases: [], done: {}, actuals: [], evals: [], script: null, scriptIn: { platform: "meta", seconds: 30, style: "" } });
 
-async function getApi() {
-  if (apiFn) return apiFn;
-  if (globalThis.__RUNADS_API) return (apiFn = globalThis.__RUNADS_API);
-  try { const m = await import("/static/ui.js"); if (m.api) return (apiFn = m.api); } catch (e) {}
-  try {
-    const { getAuth } = await import("https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js");
-    const a = getAuth();
-    return (apiFn = async (m, p, b) => {
-      const tok = await a.currentUser.getIdToken();
-      const r = await fetch(p, { method: m, headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" }, body: b ? JSON.stringify(b) : undefined });
-      if (!r.ok) throw new Error(await r.text());
-      return r.json();
-    });
-  } catch (e) { throw new Error("Could not find the Blitz sign-in helper. Reload the page."); }
-}
-const api = async (m, p, b) => (await getApi())(m, p, b);
-
-function save() { clearTimeout(saveT); saveT = setTimeout(() => api("POST", "/api/rag/state", { state }).catch(e => { err = "Could not save progress: " + e.message; render(); }), 500); }
-
-// ---- the guide's foundations, generalised (Parts 2 to 8 of the Topform Ads guide) ----
-const FOUND = [
-  { id: "f1", title: "Accounts and access", how: "Create or open your business portfolio. Create the ad account with the RIGHT currency and time zone (they cannot be changed later), add a payment method, and link your Page and Instagram professional account.", link: "https://business.facebook.com/", needs: ["meta"] },
-  { id: "f2", title: "Landing page with a short form and a separate thank-you page", how: "One page that matches the ad promise, a form with only the fields you need, and a SEPARATE thank-you address (not a pop-up) shown only after sending. Visiting it is how every tool counts a result.", needs: [] },
-  { id: "f3", title: "Tag manager and analytics", how: "Create a Tag Manager container and a GA4 property, install the Google tag on every page, then create a key event (generate_lead) for the thank-you page. Test in Preview and Realtime before you publish.", link: "https://tagmanager.google.com/", needs: ["google"] },
-  { id: "f4", title: "Ad platform pixel and result event", how: "Create the Meta dataset (pixel), install it through Tag Manager, fire the Lead event on the thank-you page only, then check Test events shows PageView and Lead.", link: "https://business.facebook.com/events_manager2/", needs: ["meta"] },
-  { id: "f5", title: "LinkedIn Insight Tag and conversion", how: "Create the Insight Tag, install it through Tag Manager, and make a conversion for the thank-you page. The tag can take up to 24 hours to show active.", link: "https://www.linkedin.com/campaignmanager/", needs: ["linkedin"] },
-  { id: "f6", title: "UTM labels on every link", how: "Lowercase, no spaces: utm_source (meta, linkedin, tiktok), utm_medium (paid-social, organic-social), utm_campaign, utm_content (reel, carousel, offer). Keep every link in a Links tab.", link: "https://ga-dev-tools.google/ga4/campaign-url-builder/", needs: [] },
-  { id: "f7", title: "Lead sheet and weekly scorecard", how: "Leads tab: date, name, company, contact, source, campaign, content, first reply time, qualified Y/N, outcome, value, notes. Scorecard tab per week per channel: spend, impressions, clicks, CTR, CPC, results, cost per result, qualified, outcomes, cost per outcome (wrap formulas in IF(divisor=0,0,...)).", link: "https://sheets.google.com/", needs: [] },
-  { id: "f8", title: "Three ad messages to test", how: "A video or reel, a carousel or checklist, and one angle (deadline, benefit, proof or risk). Use the Ad script card below to research top ads and write the first one.", link: "https://www.canva.com/", needs: [] },
-  { id: "f9", title: "Check every claim before publishing", how: "Confirm dates, prices, penalties and promises against the official source. Remove absolute claims; ads with them get rejected.", needs: [] },
-  { id: "f10", title: "Reply routine", how: "Reply to every new lead within 15 minutes in working hours, add it to the sheet with source and campaign, ask three qualifying questions and mark Qualified Yes or No.", needs: [] }
-];
 const GOALS = [["leads", "Leads (forms or messages)"], ["sales", "Sales / purchases"], ["traffic", "Website visits"], ["awareness", "Awareness / reach"], ["followers", "Followers / engagement"], ["installs", "App installs"]];
 const CUR = ["USD", "AED", "EUR", "GBP", "SAR", "QAR", "ETB", "KES", "INR", "NGN", "EGP"];
 const PLAT = [["meta", "Facebook + Instagram ads"], ["instagram", "Instagram Reels"], ["facebook", "Facebook"], ["tiktok", "TikTok"], ["youtube", "YouTube"], ["linkedin", "LinkedIn"], ["google", "Google search"]];
 const CH = { facebook: "meta", instagram: "meta", tiktok: "tiktok", google: "google" };
 const MANUAL = [["linkedin", "LinkedIn Ads (you set it up in Campaign Manager)"], ["google", "Google Search ads (you set it up in Google Ads)"], ["other", "Another channel"]];
 
-function copyText(t, b) {
-  const done = () => { if (b) { const o = b.dataset.l || b.textContent; b.dataset.l = o; b.textContent = "Copied ✓"; setTimeout(() => { b.textContent = o; }, 1500); } };
-  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(done, done); else done();
-}
+function copyText(t,b){copy(t,b)}
 function copyBox(title, text) {
   const w = $("div", "rg-copy"), hd = $("div"), ta = $("textarea"); ta.value = text || ""; ta.readOnly = true; ta.rows = Math.min(Math.max(String(text || "").split("\n").length, 2), 10);
   const b = $("button", "rg-b", "Copy"); b.onclick = () => copyText(ta.value, b);
@@ -75,21 +43,23 @@ const acct = id => ctx && ctx.accounts.find(a => a.id === id);
 const isConn = id => { const a = acct(id); return !!(a && a.connected); };
 async function connect(a) {
   try {
-    try { sessionStorage.setItem("rungen_return", "1"); } catch (e) {}
+    if(!await flush())return;
     const res = a.id === "google" ? await api("POST", "/api/google/start") : await api("POST", "/api/social/start", { provider: a.id });
-    location.href = res.url;
+    sessionStorage.setItem("ficx.campaignReturn","1");
+    if(window.parent!==window)sessionStorage.setItem("bz-crm","1");
+    window.top.location.href = res.url;
   } catch (e) { err = e.message; render(); }
 }
 function channels() {
   const set = new Set();
-  Object.keys(state.brief.picked).forEach(id => { if (state.brief.picked[id] && CH[id]) set.add(CH[id]); });
+  Object.keys(state.brief.picked).forEach(id => { if (isConn(id) && state.brief.picked[id] && CH[id]) set.add(CH[id]); });
   Object.keys(state.brief.manual).forEach(id => { if (state.brief.manual[id]) set.add(id); });
   return [...set];
 }
 function accountsCard() {
   const c = $("div", "rg-card");
-  add(c, $("h3", null, "1 · Your connected accounts"));
-  add(c, $("p", "rg-mut", "Blitz reads what is already connected (Connected social and Connected Google). Nothing is asked to reconnect. Tick the accounts this ad run should use."));
+  add(c, $("h3", null, "Choose accounts"));
+  add(c, $("p", "rg-mut", "Ficx uses this workspace’s existing connections. Tick the accounts this ad run should use."));
   if (!ctx) { add(c, $("p", "rg-mut", "Checking your connections…")); return c; }
   ctx.accounts.forEach(a => {
     const row = $("div", "rg-row"), left = $("div"), right = $("div", "rg-btns");
@@ -105,9 +75,9 @@ function accountsCard() {
     if (!a.connected && a.configured) add(right, btn("Connect", "pri", () => connect(a)));
     add(row, left, right); add(c, row);
   });
-  if (ctx.adAccounts && ctx.adAccounts.length) add(c, $("p", "rg-mut", "Meta ad accounts Blitz can see: " + ctx.adAccounts.map(a => a.name + " (" + a.currency + ")").join(", ")));
+  if (ctx.adAccounts && ctx.adAccounts.length) add(c, $("p", "rg-mut", "Meta ad accounts Ficx can see: " + ctx.adAccounts.map(a => a.name + " (" + a.currency + ")").join(", ")));
   if (ctx.adNote) add(c, $("p", "rg-mut", ctx.adNote));
-  add(c, $("div", "rg-lab", "Channels Blitz cannot connect (you create these yourself, Blitz plans and tracks them)"));
+  add(c, $("div", "rg-lab", "Other paid channels · launch with the provider and record results here"));
   MANUAL.forEach(([id, t]) => { const l = $("label", "rg-chk"), cb = $("input"); cb.type = "checkbox"; cb.checked = !!state.brief.manual[id]; cb.onchange = () => { state.brief.manual[id] = cb.checked; save(); }; add(l, cb, $("span", null, t)); add(c, l); });
   return c;
 }
@@ -115,16 +85,16 @@ function accountsCard() {
 // ---- the open brief ----
 function briefCard() {
   const c = $("div", "rg-card"), b = state.brief;
-  add(c, $("h3", null, "2 · Your ad: type anything, Blitz uses exactly what you enter"));
+  add(c, $("h3", null, "Campaign brief"));
   const g = $("div", "rg-grid");
-  add(g, field("What are you advertising?", inp("name", "e.g. my online course, a restaurant, an app")), field("Website or landing page", inp("url", "https://…")), field("Goal", sel("goal", GOALS)), field("Currency", sel("currency", CUR)));
-  add(g, field("Monthly ad budget", inp("budget", "e.g. 1500", "number")), field("Monthly cap you approve (never exceeded)", inp("cap", "e.g. 1500", "number")), field("Target cost per result (optional)", inp("target", "set it after week 2 if unsure", "number")), field("Countries", inp("countries", "e.g. ET, AE, QA")));
+  add(g, field("Campaign name or offer", inp("name", "e.g. my online course, a restaurant, an app")), field("Website or landing page", inp("url", "https://…")), field("Goal", sel("goal", GOALS)), field("Currency", sel("currency", CUR)));
+  add(g, field("Monthly ad budget", inp("budget", "e.g. 1500", "number")), field("Monthly planning limit", inp("cap", "e.g. 1500", "number")), field("Target cost per result (optional)", inp("target", "set it after week 2 if unsure", "number")), field("Countries", inp("countries", "e.g. ET, AE, QA")));
   add(c, g);
   add(c, field("Who should see it?", inp("audience", "age, job, interests, problem they have…", "text", b, true)));
   const g2 = $("div", "rg-grid"); add(g2, field("Ad title idea (optional)", inp("title", "max 40 characters on Meta")), field("Ad description / primary text (optional)", inp("text", "max 125 characters on Meta")));
-  add(c, g2, field("Anything else Blitz should know", inp("notes", "offer, deadline, what you already tried…", "text", b, true)));
+  add(c, g2, field("Anything else Ficx should know", inp("notes", "offer, deadline, what you already tried…", "text", b, true)));
   const bar = $("div", "rg-btns"); bar.style.marginTop = "10px";
-  const ok = $("label", "rg-chk"), cb = $("input"); cb.type = "checkbox"; cb.id = "rg-ack"; add(ok, cb, $("span", null, "I understand Blitz plans and tracks; it does not create campaigns or spend money."));
+  const ok = $("label", "rg-chk"), cb = $("input"); cb.type = "checkbox"; cb.id = "rg-ack"; add(ok, cb, $("span", null, "Create a plan only. Launch and spending require separate actions."));
   const go = btn(state.plan ? "Re-analyze with these inputs" : "Analyze and build my 4-week plan", "pri", async () => {
     if (!cb.checked) { err = "Tick the box first."; return render(); }
     if (!b.name || !(b.budget > 0)) { err = "Say what you are advertising and set a monthly budget."; return render(); }
@@ -150,6 +120,7 @@ async function runPlan(stage, week) {
       if (res.nextWeek && res.nextWeek.steps) state.weeks = state.weeks.filter(w => !(w.week === res.nextWeek.week && w.adjusted)).concat([{ ...res.nextWeek, adjusted: true }]);
       if (res.newTarget > 0 && !state.brief.target) state.brief.target = res.newTarget;
     } else { state.phases = res.phases || []; state.ninety = res; }
+    if(stage==="analyze"){tab=state.tab="brief";view=state.view="plan"}
     save();
   } catch (e) { err = e.message; }
   busy = ""; render();
@@ -191,7 +162,7 @@ function weekBlock(w, pre, label) {
 }
 function planCard() {
   const p = state.plan, c = $("div", "rg-card"), cur = state.brief.currency;
-  add(c, $("h3", null, "3 · Analysis and budget"));
+  add(c, $("h3", null, "Recommended budget and audience"));
   if (p.summary) add(c, $("div", "rg-pre", p.summary));
   if (p.audience) {
     add(c, $("b", null, "Audience: "), $("span", null, p.audience.primary || ""));
@@ -200,30 +171,22 @@ function planCard() {
   const t = $("table", "rg-table"), hr = $("tr"); ["Channel", "Monthly", "Per day", "Why"].forEach(x => add(hr, $("th", null, x))); add(t, hr);
   Object.keys(p.split || {}).forEach(k => { const r = $("tr"), why = (p.channels || []).find(x => x.id === k); add(r, $("td", null, k), $("td", null, cur + " " + Number(p.split[k]).toLocaleString("en-US")), $("td", null, p.dailyBudget && p.dailyBudget[k] ? cur + " " + p.dailyBudget[k] : "-"), $("td", null, why ? why.why : "")); add(t, r); });
   add(c, t);
-  if (p.monthlyBudget && state.brief.cap && p.monthlyBudget < state.brief.budget) add(c, $("p", "rg-mut", "Your budget was capped at " + cur + " " + p.monthlyBudget + " by the cap you approved."));
+  if (p.monthlyBudget && state.brief.cap && p.monthlyBudget < state.brief.budget) add(c, $("p", "rg-mut", "Your planned budget was capped at " + cur + " " + p.monthlyBudget + " by the cap you approved."));
   if (p.target && p.target.explain) add(c, $("p", "rg-mut", "Target cost per result: " + (state.brief.target || "") + ". " + p.target.explain));
   if ((p.risks || []).length) { add(c, $("b", null, "Risks")); const u = $("ul", "rg-ul"); p.risks.forEach(r => add(u, $("li", null, r))); add(c, u); }
   if ((p.adIdeas || []).length) {
     add(c, $("b", null, "Ad ideas"));
     p.adIdeas.forEach(a => { const row = $("div", "rg-rec"); add(row, $("b", null, a.title || ""), $("div", "rg-mut", (a.description || "") + (a.hook ? " · Hook: " + a.hook : "")));
-      add(row, btn("Use in the script below", "", () => { state.brief.title = a.title || state.brief.title; state.brief.text = a.description || state.brief.text; save(); render(); document.getElementById("rg-script") && document.getElementById("rg-script").scrollIntoView(); })); add(c, row); });
+      add(row, btn("Write a script for this idea", "", () => { state.brief.title = a.title || state.brief.title; state.brief.text = a.description || state.brief.text; go("create","script"); })); add(c, row); });
   }
   return c;
 }
-function foundCard() {
-  const ch = channels(), c = $("div", "rg-card"), items = FOUND.filter(f => (f.needs || []).every(n => n === "google" || ch.includes(n)) || !(f.needs || []).length);
-  const d = $("details", "rg-phase"); if (ui.open.has("f")) d.open = true; d.ontoggle = () => { d.open ? ui.open.add("f") : ui.open.delete("f"); };
-  const dn = items.filter(s => state.done["f:" + s.id]).length;
-  add(d, $("summary", null, "Foundations from your Word guide · " + dn + "/" + items.length)); add(d, $("p", "rg-mut", "Do these before any paid money. Tracking must pass its test first (guide Parts 2 to 8)."));
-  items.forEach(s => add(d, stepCard(s, "f:"))); add(c, d); return c;
-}
-
 // ---- numbers and evaluation ----
-const FIELDS = [["days", "Days live"], ["spend", "Amount spent"], ["impressions", "Impressions"], ["clicks", "Link clicks"], ["results", "Results (leads, sales…)"], ["qualified", "Qualified results"], ["outcomes", "Demos / orders"], ["sheetResults", "Results in YOUR sheet"]];
+const FIELDS = [["days", "Days live"], ["spend", "Amount spent"], ["impressions", "Impressions"], ["clicks", "Link clicks"], ["results", "Results (leads, sales…)"], ["qualified", "Qualified results"], ["outcomes", "Demos / orders"], ["sheetResults", "Matched CRM results (optional)"]];
 function numbersCard() {
-  const c = $("div", "rg-card"), chs = channels(); if (!ui.entry.channel) ui.entry.channel = chs[0] || "meta";
-  add(c, $("h3", null, "4 · Weekly numbers: type them in, Blitz applies the rules and plans the next step"));
-  add(c, $("p", "rg-mut", "Copy the last 7 days from each ad platform. Blitz checks them against the guide's stop and scale rules, then the AI adjusts the plan."));
+  const c = $("div", "rg-card"), chs = channels(); if(!chs.length)chs.push("meta","linkedin","google","tiktok","other"); if (!chs.includes(ui.entry.channel)) ui.entry.channel = chs[0];
+  add(c, $("h3", null, "Weekly scorecard"));
+  add(c, $("p", "rg-mut", "Copy the last 7 days from each ad platform. Ficx checks them against the guide's stop and scale rules, then the AI adjusts the plan."));
   const g = $("div", "rg-grid");
   const wk = $("input", "rg-in"); wk.type = "number"; wk.min = 1; wk.max = 13; wk.value = ui.entry.week; wk.onchange = () => { ui.entry.week = Math.max(1, num(wk.value)); };
   const cs = $("select", "rg-sel"); chs.forEach(x => { const o = $("option", null, x); o.value = x; cs.appendChild(o); }); cs.value = ui.entry.channel; cs.onchange = () => { ui.entry.channel = cs.value; };
@@ -233,7 +196,9 @@ function numbersCard() {
   const bar = $("div", "rg-btns"); bar.style.marginTop = "8px";
   add(bar, btn("Add these numbers", "", () => {
     const a = { week: ui.entry.week, channel: ui.entry.channel }; FIELDS.forEach(([k]) => { a[k] = num(refs[k].value); }); if (!a.days) a.days = 7;
-    if (!(a.spend >= 0)) return; state.actuals.push(a); save(); render();
+    a.compared=refs.sheetResults.value!=="";
+    if(a.week>13||!Number.isInteger(a.week)||FIELDS.some(([k])=>a[k]<0)||refs.spend.value==="")return problem("Enter spend, week 1–13 and non-negative numbers.");
+    record(a);
   }));
   if (state.actuals.length) add(bar, btn("Evaluate and plan the next week", "pri", () => runPlan("evaluate", Math.max(...state.actuals.map(a => a.week)))));
   if (state.actuals.length) add(bar, btn("Build days 31 to 90", "pri", async () => {
@@ -273,8 +238,8 @@ function phasesBlock() {
 // ---- ad script ----
 function scriptCard() {
   const c = $("div", "rg-card"), si = state.scriptIn; c.id = "rg-script";
-  add(c, $("h3", null, "5 · Ad script: researches top-performing ads, then writes yours"));
-  add(c, $("p", "rg-mut", "Blitz searches the web for ads that perform in your niche, takes the pattern, and writes a script around the title and description you give. Then use Optimizer & Publish or Publish to all, the same way as your other content."));
+  add(c, $("h3", null, "Research similar ads and write a script"));
+  add(c, $("p", "rg-mut", "Ficx searches the web for ads that perform in your niche, takes the pattern, and writes a script around the title and description you give. Then use Optimizer & Publish or Publish to all, the same way as your other content."));
   const g = $("div", "rg-grid"); add(g, field("Platform", sel("platform", PLAT, si)), field("Video length (seconds)", inp("seconds", "30", "number", si)), field("Style (optional)", inp("style", "e.g. testimonial, UGC, screen demo", "text", si)));
   add(c, g);
   const t = field("Title (your words)", inp("title", "your ad title")), d = field("Description (your words)", inp("text", "your ad description", "text", state.brief, true));
@@ -299,62 +264,298 @@ function scriptCard() {
   [["Title", s.title], ["Description", s.description], ["Primary text", s.primaryText], ["Hashtags", (s.hashtags || []).join(" ")]].forEach(([t, v]) => { if (v) add(c, copyBox(t, v)); });
   if ((s.notes || []).length) { const u = $("ul", "rg-ul"); s.notes.forEach(x => add(u, $("li", null, x))); add(c, u); }
   const b2 = $("div", "rg-btns");
-  const nav = k => () => { const n = document.querySelector('.bz-nav[data-kind="' + k + '"]'); if (n) n.click(); else { err = "That Blitz menu was not found."; render(); } };
-  add(b2, btn("Use in Optimizer & Publish", "", nav("optimizer")), btn("Use in Publish to all", "", nav("publish")), btn("Open Run ads (campaign form)", "", openRunAds));
-  add(c, b2); return c;
-}
-function openRunAds() {
-  const n = [...document.querySelectorAll(".bz-nav")].find(x => x.id !== "rg-nav" && x.id !== "ra-nav" && x.textContent.trim().toLowerCase() === "run ads");
-  if (n) n.click(); else { err = "The Run ads campaign page was not found in this menu."; render(); }
+  const draft={head:s.title||state.brief.title,prim:s.primaryText||s.description||s.hook,desc:s.description||"",topic:state.brief.name};
+  add(b2,btn("Use in Run ads","pri",()=>useCopy(draft,"paid")),
+    btn("Use in Publish to all","",()=>useCopy(draft,"post")),
+    btn("Generate similar ads","",()=>{state.winner=[draft.head,draft.prim].filter(Boolean).join("\n");go("create","ideas",true)}));
+  return add(c,b2);
 }
 
-// ---- render ----
-function render() {
-  if (!ov || ov.hidden) return;
-  const keep = ov.scrollTop, w = $("div", "rg-wrap"), top = $("div", "rg-top");
-  add(top, $("h2", null, "Run Ads General · any connected account"), btn("Close", "", close)); add(w, top);
-  if (err) add(w, $("div", "rg-stop", err));
-  if (busy) add(w, $("div", "rg-stop", busy));
-  if (!loaded) add(w, $("p", "rg-mut", "Loading…"));
-  else {
-    const intro = $("div", "rg-card"); add(intro, $("p", "rg-mut", "Real money: Blitz plans, analyzes and tracks. It does not create campaigns or spend. Create each campaign PAUSED in your Run ads page or the ad platform, and activate it yourself."), btn("Open Run ads (campaign form)", "", openRunAds)); add(w, intro);
-    add(w, accountsCard(), briefCard());
-    if (state.plan) {
-      add(w, planCard(), foundCard());
-      state.weeks.forEach(wk => add(w, weekBlock(wk, "w" + wk.week + (wk.adjusted ? "a" : "") + ":", "Week " + wk.week + (wk.adjusted ? " (adjusted)" : ""))));
-      add(w, numbersCard(), evalCards(), phasesBlock());
-    }
-    add(w, scriptCard());
+const stages=[["brief","Accounts & plan"],["setup","Set up"],["create","Create ads"],["launch","Launch"],["leads","Follow up"],["track","Track results"]];
+const subviews={
+  brief:[["brief","Campaign brief"],["plan","Strategy & weeks"],["socialc","Account tools"]],
+  setup:[["guide","Setup guide"],["links","Tracking links"],["sources","Lead sources"],["whatsapp","WhatsApp"],["test","Check access"]],
+  create:[["ideas","Similar ads"],["script","Research & script"],["optimizer","Optimizer"],["seo","Search & competitors"]],
+  launch:[["paid","Run ads"],["post","Publish to all"],["manual","Other ad formats"]],
+  leads:[["inbox","Campaign leads"],["chats","Chats"],["leads","CRM leads"],["deals","Deals"],["automations","Automations"],["tasks","Tasks"],["prospects","Prospects"],["sequences","Sequences"],["mail","Email inbox"],["obsettings","Email setup"],["contacts","Contacts"],["companies","Companies"]],
+  track:[["live","Meta performance"],["score","Weekly review"],["mreport","Marketing report"],["dashboard","CRM revenue"],["website","Website"],["youtube","YouTube"]]
+};
+let project,projects=[],scope,storeKey,revision=0,dirty=false,pending,saveT,saving="",tab,view,loading=false,focusLead="",jobs=0;
+const cached=new Map();
+const card=(title,note)=>add($("section","rg-card"),$("h3",null,title),note&&$("p","rg-mut",note));
+const row=(...nodes)=>add($("div","rg-btns"),...nodes);
+function problem(message){
+  err=message;const n=ov.querySelector(".rg-error");
+  if(n){n.textContent=message;n.hidden=false;n.scrollIntoView({block:"nearest"})}
+}
+function saveLabel(msg){
+  saving=msg;const n=ov.querySelector(".rg-save");if(n)n.textContent=msg;
+}
+function save(){
+  dirty=true;clearTimeout(saveT);saveLabel("Saving…");saveT=setTimeout(flush,350);
+}
+async function flush(){
+  clearTimeout(saveT);
+  if(pending)return pending;
+  if(!dirty)return true;
+  pending=(async()=>{
+    try{
+      while(dirty){
+        if(scope!==coId())throw Error("Workspace changed. Reload to continue.");
+        dirty=false;
+        const snapshot=JSON.parse(JSON.stringify(state));
+        const r=await api("POST","/api/rag/state?id="+project,{state:snapshot,revision});
+        revision=r.revision;
+        const p=projects.find(x=>x.id===project);
+        if(p)p.name=snapshot.brief.name;
+      }
+      saveLabel("Saved");return true;
+    }catch(e){dirty=true;saveLabel("Unsaved · retry");problem(e.message);return false}
+    finally{pending=null}
+  })();
+  return pending;
+}
+function token(){return Array.from(crypto.getRandomValues(new Uint8Array(12)),n=>n.toString(16).padStart(2,"0")).join("")}
+async function selectProject(id,isNew=false){
+  if(loading||busy||scriptBusy||jobs){problem("Wait for the current operation to finish.");return}
+  loading=true;
+  if(!await flush()){loading=false;return}
+  try{
+    ov.textContent="Loading campaign…";
+    const r=isNew?{revision:0}:await api("GET","/api/rag/state?id="+id);
+    project=id;revision=r.revision||0;
+    state={...fresh(),...r.state,brief:{...fresh().brief,...r.state?.brief}};
+    if(!r.state)state.brief.url=activeCompany()?.website||"";
+    if(!state.tag)state.tag="campaign-"+token().slice(0,10);
+    state.tracking||={source:"meta",medium:"paid-social",content:"variant-a",destination:"website"};
+    if(!projects.some(p=>p.id===id))projects.unshift({id,name:state.brief.name});
+    sessionStorage.setItem(storeKey,project);
+    tab=state.tab in subviews?state.tab:"brief";
+    view=subviews[tab].some(([v])=>v===state.view)?state.view:subviews[tab][0][0];
+    ui.entry={week:1,channel:""};ui.open=new Set(["w1:open"]);focusLead="";
+    err="";saving=r.state?"Saved":"New draft";loading=false;
+    if(isNew||!r.state?.tag)save();
+    render();
+  }catch(e){loading=false;ov.replaceChildren($("p","rg-stop",e.message),btn("Retry","",()=>selectProject(id,isNew)))}
+}
+function go(next,sub,refill=false,lead=""){
+  if(loading||!state)return;
+  tab=next;view=sub||subviews[next][0][0];focusLead=lead;
+  state.tab=tab;state.view=view;err="";
+  if(refill)state.fill=view;
+  save();render();
+  ov.scrollIntoView({block:"start"});
+}
+function useCopy(draft,mode){state.draft=draft;go("launch",mode,true)}
+function record(a){
+  const existing=state.actuals.findIndex(x=>x.week===a.week&&x.channel===a.channel);
+  if(existing>=0){
+    if(!confirm("Replace the existing "+a.channel+" totals for week "+a.week+"?"))return;
+    state.actuals[existing]=a;
+  }else state.actuals.push(a);
+  go("track","score");
+}
+function chooser(opts,current,onchange,label){
+  const node=$("select","rg-sel");
+  node.setAttribute("aria-label",label);
+  for(const [id,text] of opts){const o=$("option",null,text);o.value=id;add(node,o)}
+  node.value=current;node.onchange=()=>onchange(node.value);return node;
+}
+function trackedLink(t=state.tracking){
+  if(t.destination==="whatsapp"){
+    const phone=(t.phone||"").replace(/\D/g,"");
+    if(!/^[1-9]\d{6,14}$/.test(phone))return "";
+    return "https://wa.me/"+phone+"?text="+encodeURIComponent((t.greeting||"Hi, I would like more information.")+" [ficx:"+state.tag+"]");
   }
-  ov.innerHTML = ""; ov.appendChild(w); ov.scrollTop = keep;
+  try{
+    const url=new URL(t.destination==="form"?t.form:state.brief.url);
+    if(url.protocol!=="https:"||url.username||url.password)return "";
+    for(const [k,v] of Object.entries({source:t.source,medium:t.medium,campaign:state.tag,content:t.content})){
+      if(!v)return "";
+      url.searchParams.set("utm_"+k,v.toLowerCase().trim().replace(/\s+/g,"-"));
+    }
+    return url.href;
+  }catch{return ""}
 }
-
-// ---- load and mount ----
-async function load() {
-  err = "";
-  try { const st = await api("GET", "/api/rag/state"); state = Object.assign(fresh(), st.state || {}); state.brief = Object.assign(fresh().brief, state.brief || {}); state.scriptIn = Object.assign(fresh().scriptIn, state.scriptIn || {}); }
-  catch (e) { err = e.message; state = fresh(); }
-  loaded = true; render(); refreshCtx();
+function embedded(){
+  const dashboard=["optimizer","socialc","website","youtube","seo","mreport"].includes(view);
+  const frame=$("iframe","rg-frame");
+  frame.title=subviews[tab].find(([v])=>v===view)[1];
+  frame.allow="clipboard-write";
+  const params=new URLSearchParams({campaignView:view==="whatsapp"?"sources":view==="mail"?"inbox":view,tag:state.tag});
+  if(view==="whatsapp")params.set("wa","1");
+  if(focusLead)params.set("lead",focusLead);
+  frame.src=dashboard?"/dashboard?embed=1&kind="+view:"/crm?"+params;
+  const c=$("section","rg-embed");
+  add(c,$("p","rg-mut",dashboard?"This tool uses the current workspace.":"Workspace view · includes other campaigns. New CRM leads default to "+state.tag+"."),frame);
+  return c;
 }
-async function refreshCtx() { try { ctx = await api("GET", "/api/rag/context"); } catch (e) { err = "Could not read your connected accounts: " + e.message; } render(); }
-let prevOn = [];
-function place() { const side = document.querySelector(".bz-side"); ov.style.left = "0"; ov.style.top = "0"; if (!side) return; const r = side.getBoundingClientRect(); if (window.innerWidth > 900) ov.style.left = Math.max(0, r.right) + "px"; else ov.style.top = Math.max(0, r.bottom) + "px"; }
-function open() {
-  ov.hidden = false; place(); prevOn = [...document.querySelectorAll(".bz-nav.on")]; prevOn.forEach(n => n.classList.remove("on"));
-  const me = document.getElementById("rg-nav"); if (me) me.classList.add("on");
-  render(); if (!loaded) load(); else refreshCtx();
+function services(){
+  return {$,add,btn,link,row,card,chooser,field,api,state,channels,go,save,record,problem,trackedLink,copyBox,scope,render,inp,lock};
 }
-function close() { ov.hidden = true; const me = document.getElementById("rg-nav"); if (me) me.classList.remove("on"); prevOn.forEach(n => n.classList.add("on")); prevOn = []; }
-function mount() {
-  if (document.getElementById("rg-ov")) return;
-  const css = $("link"); css.rel = "stylesheet"; css.href = "/runadsgen/runadsgen.css"; document.head.appendChild(css);
-  ov = $("div", "rg-ov"); ov.id = "rg-ov"; ov.hidden = true; document.body.appendChild(ov);
-  const side = document.querySelector(".bz-side");
-  const b = $("button", side ? "bz-nav" : "rg-b pri rg-fab", "Run Ads General"); b.id = "rg-nav"; b.dataset.kind = "runadsgen"; b.onclick = e => { e.stopPropagation(); ov.hidden ? open() : close(); };
-  if (side) { const adm = document.getElementById("admin-link"); adm ? side.insertBefore(b, adm) : side.appendChild(b); } else document.body.appendChild(b);
-  document.addEventListener("click", e => { const n = e.target.closest && e.target.closest(".bz-nav"); if (n && n.id !== "rg-nav" && ov && !ov.hidden) { ov.hidden = true; b.classList.remove("on"); prevOn = []; } }, true);
-  window.addEventListener("resize", () => { if (!ov.hidden) place(); });
-  try { if (sessionStorage.getItem("rungen_return")) { sessionStorage.removeItem("rungen_return"); setTimeout(open, 2500); } } catch (e) {}
+function readiness(){
+  const c=card("Check connected tools","Check posting access, ad permissions, pixels and recent organic activity. This check never launches an ad.");
+  const body=$("div"),check=btn("Run checks","pri",async()=>{
+    check.disabled=true;body.textContent="Checking…";
+    try{
+      const d=await api("GET","/api/runads/readiness");body.replaceChildren();
+      for(const item of d.checks||[])add(body,add($("div","rg-row"),$("b",null,item.id),$("span","rg-chip "+item.status,item.status),$("div","rg-mut",item.detail)));
+      if(d.organic?.checked)add(body,$("p","rg-mut",d.organic.posts+" posts in the last "+d.organic.windowDays+" days."));
+    }catch(e){body.textContent=e.message}finally{check.disabled=false}
+  });
+  return add(c,check,body);
 }
-if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();
-export { mount };
+function fillTool(m,kind){
+  const b=state.brief,d=state.draft||{},t=state.tracking;
+  if(kind==="ideas"){
+    m.fillCreative({product:b.name,offer:b.title,audience:b.audience,country:b.countries,winners:state.winner||b.text,
+      objective:({sales:"Sales (maximise ROAS)",traffic:"Traffic",awareness:"Awareness"})[b.goal]||"Leads (lowest CPA)"});
+  }else if(kind==="paid"){
+    const cap=Math.min(b.budget||Infinity,b.cap||Infinity);
+    const amount=state.plan?.split?.meta||cap;
+    m.fillCampaign({account:state.meta?.account||state.selectedAccount,name:b.name||state.tag,link:trackedLink(),countries:b.countries,
+      head:(d.head||b.title||"").slice(0,40),prim:(d.prim||b.text||"").slice(0,125),desc:(d.desc||"").slice(0,30),
+      topic:b.name,cta:d.cta||"LEARN_MORE",obj:b.goal==="awareness"?"awareness":"traffic",
+      budget:Number.isFinite(amount)?Math.floor(Math.min(cap,amount)/30*100)/100:"",days:7});
+  }else{
+    const url=trackedLink({...t,medium:"organic-social",source:"social"});
+    m.fillPost({title:(d.head||b.title||b.name||"").slice(0,100),caption:[d.prim||b.text,url].filter(Boolean).join("\n\n"),topic:b.name});
+  }
+}
+function lock(on){jobs=Math.max(0,jobs+(on?1:-1))}
+function nativeTool(kind){
+  const c=card(({ideas:"Build on a winning ad",post:"Publish to all",paid:"Run ads · Meta"})[kind],
+    kind==="ideas"?"Use an existing winner or paste a reference. Generate original variations, then change one thing at a time.":
+    kind==="paid"?"Create an image ad for traffic or awareness. A form or WhatsApp link measures responses separately. For a native Leads or messaging objective, use Other ad formats.":
+    "Organic post or scheduled upload. Review the caption, media and selected accounts before publishing.");
+  const key=project+"/"+kind, target=state;
+  let item=cached.get(key);
+  const fill=btn("Refill from brief","",()=>{if(item.module)fillTool(item.module,kind)});
+  add(c,row(fill,btn("Tracking link","",()=>go("setup","links")),btn("View results","",()=>go("track"))));
+  if(kind==="paid"&&state.meta?.id)add(c,$("p","rg-mut","Currently tracking "+(state.meta.name||state.meta.id)+". A new ad creates a separate paused campaign."));
+  if(!item){
+    item={root:$("div","rg-tool"),module:null};cached.set(key,item);
+    const hooks={lock,
+      account:value=>{if(target!==state)return;state.selectedAccount=value;save()},
+      review:async x=>{
+        if(target!==state||scope!==coId())return false;
+        if(!x.account||!x.name.trim()||!x.link.startsWith("https://")||!(x.budget>0)||x.days<1||x.days>60||!Number.isInteger(x.days)){
+          problem("Choose an account, name, HTTPS link, positive daily budget and 1–60 whole days.");return false;
+        }
+        const limit=Math.min(state.brief.budget||Infinity,state.brief.cap||Infinity);
+        if(x.currency!==state.brief.currency&&Number.isFinite(limit)){problem("The ad account uses "+x.currency+". Match the currency and review the budget in Accounts & plan.");return false}
+        if(x.days*x.budget>limit){problem("The proposed spend exceeds your monthly plan. Reduce the budget or duration.");return false}
+        if(!await flush())return false;
+        return confirm("Create a PAUSED campaign named "+x.name+"?\n"+x.currency+" "+x.budget+" per day for "+x.days+" days. Estimated total "+x.currency+" "+(x.budget*x.days).toFixed(2)+".\nReview the destination, Page and tracking before activating.\n"+x.link);
+      },
+      created:d=>{
+        if(target!==state)return;
+        const account="act_"+d.account.replace(/^act_/,"");
+        target.meta={account,id:d.campaignId,name:d.name,status:"PAUSED"};
+        (target.launches||=[]).unshift({...target.meta,at:new Date().toISOString(),summary:d.summary});
+        save();flush();
+      },
+      activated:d=>{if(target===state&&target.meta?.id===d.campaignId){target.meta.status="Activation requested";save()}},
+      generated:r=>{if(target===state){target.concepts=r;save()}},
+      use:useCopy,
+      posted:d=>{
+        if(target!==state)return;
+        target.posts||=[];
+        const entry=target.posts.find(p=>p.id===d.id);
+        if(entry)entry.items=(d.items||[]).map(({platform,url,state})=>({platform,url,state}));
+        else target.posts.unshift({...d,at:new Date().toISOString()});
+        save();
+      }
+    };
+    const path=({paid:"runads",ideas:"adcreative",post:"publish"})[kind];
+    item.root.textContent="Opening tool…";
+    import("/static/"+path+".js?campaign="+project).then(async m=>{
+      if(kind==="paid")await m.mountRunAds(item.root,auth,()=>go("track"),hooks)();
+      else if(kind==="post")m.mountPublish(item.root,auth,hooks);
+      else{m.mountAdCreative(item.root,()=>target.winner||"",hooks);if(target.concepts)m.draw(target.concepts)}
+      item.module=m;
+      if(target===state){fillTool(m,kind);if(state.fill===kind)delete state.fill}
+    }).catch(e=>{item.root.textContent=e.message;cached.delete(key)});
+  }else if(state.fill===kind&&item.module){fillTool(item.module,kind);delete state.fill}
+  return add(c,item.root);
+}
+function render(){
+  if(!ov||!state||loading)return;
+  const x=services(),w=$("div","rg-wrap");
+  const head=$("div","rg-head"),identity=$("div");
+  add(identity,$("small","rg-eyebrow",activeCompany()?.name||"My connected accounts"),$("h2",null,"Run Ads General"));
+  const pick=chooser(projects.map(p=>[p.id,p.id===project?state.brief.name||"Untitled campaign":p.name||"Saved campaign"]),project,id=>{
+    pick.value=project;selectProject(id);
+  },"Saved campaigns");
+  pick.disabled=!!(busy||scriptBusy||jobs);
+  const create=btn("+ New campaign","",()=>selectProject(token(),true));create.disabled=pick.disabled;
+  const status=btn(saving,"rg-save",flush);status.title="Save changes";
+  add(head,identity,row(pick,create,status));add(w,head);
+  const steps=$("nav","rg-steps");steps.setAttribute("aria-label","Campaign steps");
+  stages.forEach(([id,label],i)=>{
+    const button=btn(label,"",()=>go(id));
+    button.prepend($("span",null,String(i+1)));
+    if(tab===id)button.setAttribute("aria-current","step");
+    add(steps,button);
+  });
+  const sub=$("div","rg-sub");
+  for(const [id,label] of subviews[tab]){
+    const b=btn(label,view===id?"selected":"",()=>go(tab,id));
+    b.setAttribute("aria-pressed",String(view===id));add(sub,b);
+  }
+  const warning=$("div","rg-stop rg-error",err);warning.hidden=!err;warning.setAttribute("role","alert");
+  add(w,steps,sub,warning);
+  if(busy)add(w,$("p","rg-mut",busy));
+  if(view==="brief"){
+    const accounts=accountsCard();add(accounts,row(btn("Refresh connections","",refreshCtx),btn("Connect WhatsApp","",()=>go("setup","whatsapp")),btn("Check access","",()=>go("setup","test"))));
+    add(w,accounts,briefCard());
+  }else if(view==="plan"){
+    if(state.plan){
+      add(w,planCard());
+      state.weeks.forEach(wk=>add(w,weekBlock(wk,"w"+wk.week+(wk.adjusted?"a":"")+":","Week "+wk.week+(wk.adjusted?" (adjusted)":""))));
+      add(w,phasesBlock());
+    }else add(w,add(card("Plan your first four weeks","Choose accounts, describe the offer and enter a budget to build a plan."),btn("Edit brief","pri",()=>go("brief"))));
+  }else if(view==="guide")add(w,setupGuide(x));
+  else if(view==="links")add(w,linksPanel(x));
+  else if(view==="test")add(w,readiness());
+  else if(view==="manual")add(w,launchHelp(x));
+  else if(view==="script")add(w,scriptCard());
+  else if(["ideas","paid","post"].includes(view)){
+    if(view==="paid")add(w,checklist(x));
+    add(w,nativeTool(view));
+  }else if(view==="inbox")add(w,crmSummary(x));
+  else if(view==="live")add(w,performancePanel(x));
+  else if(view==="score")add(w,weeklySummary(x),numbersCard(),evalCards(),phasesBlock());
+  else add(w,embedded());
+  const i=stages.findIndex(([k])=>k===tab);
+  const footer=$("div","rg-footer");
+  if(i)add(footer,btn("← "+stages[i-1][1],"",()=>go(stages[i-1][0])));
+  if(stages[i+1])add(footer,btn("Next · "+stages[i+1][1]+" →","pri",()=>go(stages[i+1][0])));
+  else add(footer,btn("Review this week →","pri",()=>go("track","score")));
+  add(w,footer);ov.replaceChildren(w);
+}
+async function refreshCtx(){
+  try{
+    const data=await api("GET","/api/rag/context");
+    ctx=data;
+    if(view==="brief"&&state&&!loading){
+      const old=ov.querySelector(".rg-wrap > .rg-card");
+      if(old){
+        const fresh=accountsCard();fresh.append(old.lastElementChild);old.replaceWith(fresh);
+      }
+    }
+  }catch(e){problem("Could not read accounts. "+e.message)}
+}
+export async function mount(root,userAuth){
+  if(ov===root)return;
+  ov=root;auth=userAuth;scope=coId();
+  storeKey="ficx.campaign."+auth.currentUser.uid+"."+scope;
+  window.addEventListener("storage",e=>{if(e.key==="ficx.co"&&scope!==coId())location.reload()});
+  window.addEventListener("beforeunload",e=>{if(dirty||pending||jobs){e.preventDefault();e.returnValue=""}});
+  document.addEventListener("visibilitychange",()=>{if(document.hidden&&dirty)flush()});
+  const data=await api("GET","/api/rag/state?list=1").catch(e=>{ov=null;throw e});
+  projects=(data.items||[]).sort((a,b)=>String(b.updated).localeCompare(String(a.updated)));
+  const last=sessionStorage.getItem(storeKey);
+  await selectProject(projects.some(p=>p.id===last)?last:projects[0]?.id||"state");
+  refreshCtx();
+}

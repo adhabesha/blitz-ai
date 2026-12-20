@@ -58,3 +58,67 @@ textarea.rg-in{resize:vertical;min-height:64px}
 .rg-ov[hidden]{display:none}
 .rg-pre{white-space:pre-wrap;margin:6px 0}
 .rg-link{color:var(--brand);text-decoration:underline}
+
+/* The campaign view shares dashboard navigation and theme tokens. */
+#formbox.is-campaign{padding:0;background:transparent;border:0;box-shadow:none}
+#formbox.is-campaign~.bz-sec,#formbox.is-campaign~#hist,#formbox.is-campaign~footer{display:none}
+#f-runadsgen,#campaign-workspace,#campaign-workspace *{min-width:0;box-sizing:border-box}
+#f-runadsgen:not([hidden]){display:block}
+.rg-wrap{max-width:1140px;padding:0 0 26px;line-height:1.5;font-size:14px;overflow-wrap:anywhere}
+.rg-head,.rg-footer{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:6px 0 16px}
+.rg-head h2{font-size:clamp(22px,3vw,30px);margin:2px 0;letter-spacing:-.04em}
+.rg-eyebrow{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--mut);font-weight:700}
+.rg-head select{width:min(245px,100%);text-overflow:ellipsis}
+.rg-save{color:var(--mut);border:0;background:none}
+.rg-steps{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));border:1px solid var(--line);border-radius:16px;gap:4px;padding:5px;background:var(--card)}
+.rg-steps button{border:0;display:flex;flex-direction:column;gap:6px;align-items:center;background:none;padding:12px 4px;text-align:center;line-height:1.3}
+.rg-steps span{font-variant-numeric:tabular-nums;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--field);border:1px solid var(--line);font-size:12px}
+.rg-steps [aria-current]{background:#15284c;color:#fff}
+.rg-steps [aria-current] span{background:#c24b1c;color:white}
+.rg-sub{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0 20px}
+.rg-sub button{color:var(--mut);background:none;border:1px solid transparent}
+.rg-sub .selected{color:var(--ink);background:var(--card);border-color:var(--line);box-shadow:inset 0 -2px var(--brand)}
+.rg-wrap .rg-b:hover:not(:disabled){box-shadow:inset 0 0 0 1px var(--brand)}
+.rg-wrap :focus-visible{outline:3px solid var(--info);outline-offset:2px}
+.rg-wrap .rg-b.pri{background:#b74518;color:white}
+.rg-wrap .rg-card{padding:clamp(14px,2.5vw,24px);box-shadow:none}
+.rg-card h3{font-size:17px;letter-spacing:-.02em}
+.rg-card p{margin:6px 0 12px;max-width:82ch}
+.rg-card .rg-btns{margin:10px 0;align-items:end}
+.rg-wrap label{display:block;font-size:13px;color:var(--mut)}
+.rg-wrap label.rg-chk{display:flex;align-items:center}
+.rg-wrap .rg-chk input{width:17px;flex:none}
+.rg-wrap .rg-chk span{align-self:center}
+.rg-wrap .rg-grid{grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr));gap:14px;margin:14px 0}
+.rg-tool{padding-top:12px;border-top:1px solid var(--line)}
+.rg-tool .wide{grid-column:1/-1}
+.rg-detail{border-top:1px solid var(--line);padding:13px 0}
+.rg-detail summary{font-size:15px;font-weight:650;cursor:pointer}
+.rg-detail li{padding:4px 0 5px 4px;max-width:84ch}
+.rg-check{border-left:3px solid var(--brand);padding:10px 14px;background:var(--field);border-radius:0 8px 8px 0}
+.rg-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));gap:10px;margin:16px 0}
+.rg-metrics>div{border:1px solid var(--line);padding:12px;border-radius:14px;background:var(--field)}
+.rg-metrics strong{font-size:20px;letter-spacing:-.025em;font-variant-numeric:tabular-nums}
+.rg-wrap progress{width:100%;height:10px;accent-color:var(--brand);margin:4px 0 18px}
+.rg-wrap .rg-row{align-items:center}
+.rg-wrap a.rg-b{text-decoration:none;display:inline-block}
+.rg-frame{display:block;width:100%;height:clamp(540px,78vh,960px);border:1px solid var(--line);border-radius:14px}
+.rg-embed{margin-bottom:14px}
+.rg-wrap .rg-footer .pri{margin-left:auto}
+.rg-wrap [hidden]{display:none!important}
+html:not([data-theme=dark]) .rg-wrap{--warn:#95510c;--bad:#aa293c;--ok:#16694b}
+@media(max-width:730px){
+ .rg-steps{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .rg-steps button{font-size:12px;padding:9px 2px}
+ .rg-sub{flex-wrap:nowrap;overflow-x:auto;padding-bottom:6px}
+ .rg-sub button{flex:none}
+ .rg-head>.rg-btns{width:100%}
+ .rg-head select{width:100%}
+ .rg-wrap .rg-grid,.rg-tool .form{grid-template-columns:minmax(0,1fr)}
+ .rg-wrap .rg-btns button,.rg-wrap .rg-b{min-height:40px}
+ .rg-wrap .rg-row>div:first-child{flex-basis:100%}
+ .rg-wrap .rg-detail ol{padding-left:20px}
+ .rg-tool .bz-btn{max-width:100%;white-space:normal;margin:4px 0}
+ .rg-wrap input,.rg-wrap textarea,.rg-wrap select{font-size:16px}
+ .rg-steps .rg-b{white-space:normal}
+}

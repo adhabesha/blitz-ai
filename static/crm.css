@@ -139,3 +139,10 @@ body.ws-on .bx-ph{top:var(--wsb,0)}
 .ws-step em,.ws-next em{font-family:inherit!important;font-style:normal}
 
 select{color-scheme:dark}select option,select optgroup{background:#101c3b;color:#f2f8f8}[data-theme=light] select,[data-theme=slate] select{color-scheme:light}[data-theme=light] select option,[data-theme=slate] select option,[data-theme=light] select optgroup,[data-theme=slate] select optgroup{background:#fff;color:#0e1834}
+
+html.campaign-frame .bx-top,html.campaign-frame .bx-rail{display:none!important}
+html.campaign-frame .bx-body{display:block!important;height:auto;margin:0}
+html.campaign-frame .bx-main{margin:0;padding:12px;min-width:0;width:100%;overflow:auto}
+html.campaign-frame .bx-head{display:flex;gap:8px;flex-wrap:wrap}
+html.campaign-frame .bx-head h1{font-size:20px}
+html.campaign-frame .bx-panel{max-width:100%}

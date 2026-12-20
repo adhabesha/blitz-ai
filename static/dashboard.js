@@ -13,6 +13,15 @@ const auth=getAuth(initializeApp(window.FB));setAuth(auth);
 const STEPS={seo:["Collecting data…","Comparing and clustering…","Writing recommendations…"],website:["Fetching your page…","Checking SEO tags…","Testing robots, sitemap and AI crawlers…","Running Google speed test (can take 30s)…","Asking AI what it recommends…","Writing your report…"],youtube:["Finding the channel…","Reading your latest videos…","Calculating KPIs…","Building projections and plan…"],google:["Reading your Google data…","Forecasting trends…","Writing your report…"],social:["Calculating engagement…","Comparing with benchmarks…","Building your projection…"],app:["Looking up your app…","Checking store listing…","Scoring reputation…"]};
 let kind="website",hist=[],timer,current=null,gA=null,showAll=false;
 const session={};
+let campaignReady=false, campaignModule;
+function openCampaigns(){
+  if(!campaignReady)return;
+  const root=$("campaign-workspace");
+  if(!campaignModule)root.textContent="Loading campaigns…";
+  (campaignModule ||= import("/runadsgen/runadsgen.js")).then(m=>m.mount(root,auth)).catch(e=>{
+    campaignModule=null;root.textContent="Could not open campaigns. "+e.message;
+  });
+}
 let refreshPub=null,refreshAds=null,refreshCreative=null;
 const tabOf=k=>k==="social_connected"?"socialc":(k==="keywords"||k==="competitors"||k==="ads")?"seo":(k==="adsperf"||k==="campaigns")?"runads":k;
 
@@ -27,7 +36,9 @@ function setKind(k){
   kind=k;
   document.querySelectorAll(".bz-nav").forEach(x=>x.classList.toggle("on",x.dataset.kind===k));
   document.querySelectorAll("#formbox>.form").forEach(f=>f.hidden=f.id!=="f-"+k);
-  $("runbox").hidden=(k==="optimizer"||k==="publish"||k==="mreport"||k==="runads"||k==="adcreative");
+  $("formbox").classList.toggle("is-campaign",k==="runadsgen");
+  if(k==="runadsgen")openCampaigns();
+  $("runbox").hidden=(k==="runadsgen"||k==="optimizer"||k==="publish"||k==="mreport"||k==="runads"||k==="adcreative");
   $("runrow").hidden=(k==="google"||k==="socialc");
   $("optres").hidden=(k!=="optimizer");
   if(k==="optimizer"&&!$("optres").children.length){
@@ -291,6 +302,11 @@ onAuthStateChanged(auth,async u=>{
   if(WS&&!embedded&&WS.mode==="ficx"){const l=document.querySelector('a[href="/crm"]');if(l)l.hidden=true}
   if(WS&&WS.active){const a=WS.active,fill=(id,v)=>{const e=$(id);if(e&&!e.value&&v)e.value=v};fill("w-url",a.website);fill("seo-own",a.website);fill("mr-company",a.name)}
   $("name").textContent=(u.displayName||"").split(" ")[0];
+  campaignReady=true;
+  if(kind ==="runadsgen"||(!embedded&&sessionStorage.getItem("ficx.campaignReturn"))){
+    sessionStorage.removeItem("ficx.campaignReturn");
+    setKind("runadsgen");
+  }
   refreshPub=mountPublish($("f-publish"),auth);
   refreshAds=mountRunAds($("f-runads"),auth,async acct=>{
     try{$("msg").textContent="Reading your Meta ads…";const r=await api("POST","/api/evaluate",{kind:"adsperf",site:acct,useAI:$("ai").checked});hist.unshift(r);drawHistory();show(r,true);$("msg").textContent=""}
@@ -305,6 +321,7 @@ onAuthStateChanged(auth,async u=>{
     return t.rows.slice(0,4).map(x=>{const c=x.cells||x;return"Ad \""+c[0]+"\" (campaign "+c[1]+"): CPA "+c[4]+", conversion rate "+c[5]+", ROAS "+c[6]+", CTR "+c[7]}).join("\n")});
   try{hist=await api("GET","/api/reports")}catch(e){$("msg").textContent=e.message}
   drawHistory();
+  if(kind==="runadsgen")return;
   const g=new URLSearchParams(location.search).get("google");
   if(g==="ok"){setKind("google");history.replaceState(null,"","/dashboard");autoAnalyze()}
   else if(g){setKind("google");$("msg").textContent="Google connection failed. Try Connect & Analyze again."}

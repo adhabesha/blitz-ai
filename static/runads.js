@@ -1,6 +1,7 @@
 import{h,add,api}from"./ui.js";
-let auth,ui={},onPerf=null,created=null;
-export function mountRunAds(root,a,perf){
+let auth,ui={},onPerf=null,created=null,workspace=null;
+export function mountRunAds(root,a,perf,hooks){
+  workspace=hooks;
   auth=a;onPerf=perf;root.innerHTML="";
   const w=h("div","wide");root.appendChild(w);
   w.appendChild(h("p","bz-note","Real money: every campaign is created PAUSED. Nothing spends until you press Activate. A safety cap limits the daily budget. Test with a small budget first."));
@@ -16,31 +17,41 @@ export function mountRunAds(root,a,perf){
   ui.ai.onclick=async()=>{if(!ui.topic.value.trim()){ui.msg.textContent="Type what you are advertising first.";return}
     ui.ai.disabled=true;ui.msg.textContent="Writing…";try{const r=await api("POST","/api/optimize",{platform:"instagram",topic:ui.topic.value});const o=r.result||{};ui.head.value=((o.titles||[])[0]||"").slice(0,40);ui.prim.value=(o.hooks&&o.hooks[0]||o.description||"").slice(0,125);ui.msg.textContent="Review and edit the text."}catch(e){ui.msg.textContent=e.message}ui.ai.disabled=false};
   ui.go.onclick=create;
+  ui.acct.onchange=()=>workspace?.account(ui.acct.value);
   const f=h("div","form");add(f,lab("Ad account",ui.acct),lab("Campaign name",ui.name),lab("Goal",ui.obj),lab("Website address (https)",ui.link,"wide"),lab("AI topic",ui.topic,"wide"),lab("Headline",ui.head),lab("Description",ui.desc),lab("Button",ui.cta),lab("Primary text",ui.prim,"wide"),lab("Image (JPG or PNG)",ui.img,"wide"),
     lab("Countries",ui.countries),lab("Age from",ui.ageMin),lab("Age to",ui.ageMax),lab("Who",ui.gender),lab("Daily budget",ui.budget),lab("Duration in days",ui.days));
   add(w,f,ui.ai,h("span",null," "),ui.go,ui.msg,ui.out);
   return refresh;
 }
+export function fillCampaign(d){
+  for(const k of ["name","link","countries","head","prim","desc","topic","obj","cta","budget","days"]){
+    if(d[k]!=null)ui[k].value=d[k];
+  }
+  if(d.account)ui.acct.value=d.account;
+}
 export async function refresh(){
-  const d=window.__bzAdDraft;
+  const d=!workspace&&window.__bzAdDraft;
   if(d){window.__bzAdDraft=null;ui.head.value=d.head||"";ui.prim.value=d.prim||"";ui.desc.value=d.desc||"";ui.topic.value=d.topic||"";if(d.cta)ui.cta.value=d.cta;ui.msg.textContent="Ad copy added from Ad creative. Add the link, image, audience and budget."}
-  try{const d=await api("GET","/api/ads/accounts");ui.acct.innerHTML="";for(const a of d.accounts){const o=h("option",null,a.name+" ("+a.currency+")");o.value=a.id;ui.acct.appendChild(o)}
+  try{const d=await api("GET","/api/ads/accounts");ui.acct.innerHTML="";for(const a of d.accounts){const o=h("option",null,a.name+" ("+a.currency+")");o.value=a.id;o.dataset.currency=a.currency;ui.acct.appendChild(o)}
     ui.budget.placeholder="Daily budget (max "+d.maxDaily+")";ui.msg.textContent=""}
   catch(e){ui.acct.innerHTML="";ui.msg.textContent=e.message}
 }
 async function create(){
   if(!ui.img.files[0]){ui.msg.textContent="Choose an image for the ad.";return}
+  if(workspace&&!await workspace.review({name:ui.name.value,account:ui.acct.value,currency:ui.acct.selectedOptions[0]?.dataset.currency,budget:+ui.budget.value,days:+ui.days.value||7,link:ui.link.value}))return;
   const fd=new FormData();
   for(const[k,v]of[["account",ui.acct.value],["name",ui.name.value],["objective",ui.obj.value],["link",ui.link.value],["headline",ui.head.value],["primary",ui.prim.value],["description",ui.desc.value],["cta",ui.cta.value],["countries",ui.countries.value],["ageMin",ui.ageMin.value],["ageMax",ui.ageMax.value],["gender",ui.gender.value],["dailyBudget",ui.budget.value],["days",ui.days.value]])fd.append(k,v);
   fd.append("image",ui.img.files[0]);
-  ui.go.disabled=true;ui.msg.textContent="Creating the campaign on Meta…";ui.out.innerHTML="";
+  workspace?.lock(true);ui.go.disabled=true;ui.msg.textContent="Creating the campaign on Meta…";ui.out.innerHTML="";
   try{
+    const company=localStorage.getItem("ficx.co");
     const tok=await auth.currentUser.getIdToken();
-    const r=await fetch("/api/ads/launch",{method:"POST",headers:{Authorization:"Bearer "+tok},body:fd});
+    const r=await fetch("/api/ads/launch",{method:"POST",headers:{Authorization:"Bearer "+tok,...(company?{"X-Company":company}:{})},body:fd});
     if(!r.ok)throw new Error(await r.text());
-    created=await r.json();ui.msg.textContent="Created. Review it, then activate.";drawCreated();
+    created=await r.json();created.name=fd.get("name").trim().slice(0,80);
+    workspace?.created(created);ui.msg.textContent="Created. Review it, then activate.";drawCreated();
   }catch(e){ui.msg.textContent=e.message}
-  ui.go.disabled=false;
+  ui.go.disabled=false;workspace?.lock(false);
 }
 function drawCreated(){
   const c=h("div","bz-card");c.style.marginTop="16px";c.appendChild(h("h3",null,"Campaign created (PAUSED)"));c.appendChild(h("p",null,created.summary));
@@ -49,7 +60,7 @@ function drawCreated(){
   const conf=h("input");conf.type="number";conf.placeholder="Type "+created.dailyBudget;
   const act=h("button","bz-btn","Activate and start spending"),st=h("p","bz-mut"),perf=h("button","bz-btn ghost","Analyze performance");perf.style.marginLeft="8px";
   act.onclick=async()=>{if(parseFloat(conf.value)!==created.dailyBudget){st.textContent="The amount does not match. Type "+created.dailyBudget+" to confirm.";return}
-    act.disabled=true;st.textContent="Activating…";try{await api("POST","/api/ads/action",{type:"activate",id:created.campaignId,account:created.account});st.textContent="Active. Ads usually start after Meta's review (minutes to a few hours)."}catch(e){st.textContent=e.message}act.disabled=false};
+    workspace?.lock(true);act.disabled=true;st.textContent="Activating…";try{await api("POST","/api/ads/action",{type:"activate",id:created.campaignId,account:created.account});workspace?.activated(created);st.textContent="Activation requested. Ads usually start after Meta's review (minutes to a few hours)."}catch(e){st.textContent=e.message;act.disabled=false}finally{workspace?.lock(false)}};
   perf.onclick=()=>onPerf&&onPerf(created.account);
   add(c,conf,act,perf,st);ui.out.innerHTML="";ui.out.appendChild(c);
 }

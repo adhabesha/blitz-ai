@@ -6,6 +6,10 @@ import{phoneApp}from"./crm_mobile.js";
 import{initWorkspace,workspaceBar,clearPicked}from"./workspace.js";
 let MOBI=null;
 
+const campaignParams=new URLSearchParams(location.search);
+const embeddedView=window.parent!==window&&campaignParams.get("campaignView");
+const campaignTag=embeddedView?(campaignParams.get("tag")||"").slice(0,80):"";
+if(embeddedView)document.documentElement.classList.add("campaign-frame");
 const auth=getAuth(initializeApp(window.FB));setAuth(auth);
 const $=i=>document.getElementById(i);
 const logout=async()=>{clearPicked();try{await signOut(auth)}catch(e){}location.href="/app"};
@@ -62,7 +66,7 @@ async function openRecord(e,rec,defaults){
   const spec=ENT[e],isNew=!rec;
   if(e==="deals"||e==="contacts"){await Promise.all([load("companies"),load("contacts")])}
   if(e==="tasks"){const m=$("modal");}
-  const vals=Object.assign({ownerUid:S.me.me.uid,assigneeUid:S.me.me.uid,source:"manual"},defaults||{},rec||{});
+  const vals=Object.assign({ownerUid:S.me.me.uid,assigneeUid:S.me.me.uid,source:"manual",...(e==="leads"&&campaignTag?{campaign:campaignTag}:{})},defaults||{},rec||{});
   if(e==="deals"&&isNew&&!vals.stage)vals.stage="new";if(e==="leads"&&isNew&&!vals.status)vals.status="new";
   const f=formEl(spec.fields(),vals);
   const sl=$("slider");sl.innerHTML="";sl.hidden=false;sl.onclick=ev=>{if(ev.target===sl)close()};
@@ -116,15 +120,15 @@ function convertLead(l){
 // ---------------------------------------------------------------- shared list helpers
 function csvDownload(name,cols,rows){const q=v=>'"'+String(v==null?"":v).replace(/"/g,'""')+'"';const t=[cols.map(q).join(",")].concat(rows.map(r=>r.map(q).join(","))).join("\n");mk("a",{href:URL.createObjectURL(new Blob(["﻿"+t],{type:"text/csv"})),download:name}).click()}
 function parseCSV(t){const rows=[];let r=[],c="",q=false;for(let i=0;i<t.length;i++){const ch=t[i];if(q){if(ch==='"'){if(t[i+1]==='"'){c+='"';i++}else q=false}else c+=ch}else if(ch==='"')q=true;else if(ch===","||ch===";"||ch==="\t"){r.push(c);c=""}else if(ch==="\n"||ch==="\r"){if(ch==="\r"&&t[i+1]==="\n")i++;r.push(c);c="";if(r.some(x=>x.trim()))rows.push(r);r=[]}else c+=ch}r.push(c);if(r.some(x=>x.trim()))rows.push(r);return rows}
-const HDR={name:["name","full name","full_name","fullname","contact"],email:["email","e-mail","email address"],phone:["phone","phone number","mobile","tel","telephone"],company:["company","company name","organization"],title:["title","job title","position"],city:["city"],notes:["notes","message","comment"],value:["value","amount","budget"]};
+const HDR={campaign:["campaign","utm_campaign"],adName:["ad name","utm_content"],name:["name","full name","full_name","fullname","contact"],email:["email","e-mail","email address"],phone:["phone","phone number","mobile","tel","telephone"],company:["company","company name","organization"],title:["title","job title","position"],city:["city"],notes:["notes","message","comment"],value:["value","amount","budget"]};
 function importLeads(){
   const b=h("div");b.appendChild(h("p","bz-mut","Upload a CSV with a header row. Columns recognised: name, email, phone, company, title, city, notes, value. Duplicates (same email or phone) are skipped."));
-  const file=mk("input",{type:"file",accept:".csv,text/csv"}),src=mk("select");for(const s of SOURCES)src.appendChild(mk("option",{value:s,textContent:label(s)}));src.value="csv_import";
+  const file=mk("input",{type:"file",accept:".csv,text/csv"}),src=mk("select");for(const s of SOURCES)src.appendChild(mk("option",{value:s,textContent:label(s)}));src.value="csv_import";if(campaignTag)b.appendChild(h("p","bz-mut","Rows without a Campaign column will use "+campaignTag+"."));
   const own=mk("select");for(const[v,t]of ownerOpts())own.appendChild(mk("option",{value:v,textContent:t}));const go=h("button","bz-btn","Import");
   go.onclick=async()=>{if(!file.files[0]){msg(b,"Choose a CSV file.",1);return}const rows=parseCSV(await file.files[0].text());if(rows.length<2){msg(b,"The file has no data rows.",1);return}
     const head=rows[0].map(x=>x.trim().toLowerCase()),idx={};for(const[k,al]of Object.entries(HDR)){const i=head.findIndex(x=>al.includes(x));if(i>=0)idx[k]=i}
     if(idx.name==null&&idx.email==null&&idx.phone==null){msg(b,"No name, email or phone column found in the header row.",1);return}
-    const out=rows.slice(1,1001).map(r=>{const o={};for(const[k,i]of Object.entries(idx))o[k]=k==="value"?parseFloat(String(r[i]).replace(/[^0-9.]/g,""))||0:(r[i]||"").trim();return o});
+    const out=rows.slice(1,1001).map(r=>{const o=campaignTag?{campaign:campaignTag}:{};for(const[k,i]of Object.entries(idx))o[k]=k==="value"?parseFloat(String(r[i]).replace(/[^0-9.]/g,""))||0:(r[i]||"").trim();return o});
     go.disabled=true;try{const r=await api("POST","/api/crm/leads/import",{rows:out,source:src.value,ownerUid:own.value});S.data.leads=null;msg(b,"Imported "+r.created+" leads. Skipped "+r.duplicates+" duplicates and "+r.invalid+" invalid rows.");setTimeout(()=>{close();refresh()},1200)}catch(x){msg(b,x.message,1);go.disabled=false}};
   const f=h("div","form");for(const[l,el]of[["CSV file",file],["Source",src],["Assign to",own]]){const lb=h("label",null,l);lb.appendChild(el);f.appendChild(lb)}add(b,f,go);modal("Import leads",b)}
 
@@ -354,7 +358,7 @@ let SECTIONS=[
  {t:"CRM",items:[["dashboard","Revenue","reports","trend"],["leads","Leads","leads","userplus"],["deals","Deals","deals","layers"],["contacts","Contacts","contacts","users"],["companies","Companies","companies","grid"],["tasks","Activities","tasks","check"]]},
  {t:"Engage",items:[["chats","Chats","leads","send"],["automations","Automations","integrations","zap"],["sources","Lead sources","integrations","link"]]},
  {t:"Outbound",items:[["prospects","Prospector","leads","search"],["sequences","Sequences","leads","send"],["inbox","Smart inbox","leads","userplus"],["obsettings","Outbound settings","leads","zap"]]},
- {t:"Analytics",fold:true,open:true,items:[["an:website","Website","reports","globe",{k:"website",sub:"Speed, SEO and fixes for any website"}],["an:youtube","YouTube","reports","play",{k:"youtube",sub:"Channel stats and growth plan"}],["an:socialc","Connected accounts (live)","reports","share",{k:"socialc",sub:"Facebook, Instagram, TikTok, X, LinkedIn, Pinterest, YouTube and Google: connect once, analyze everything"}],["an:social","Other social (manual)","reports","users",{k:"social",sub:"Manual social profile analysis"}],["an:app","App","reports","phone",{k:"app",sub:"Store listing and app growth"}],["an:runads","Run ads","reports","zap",{k:"runads",sub:"Launch and manage paid campaigns"}],["an:adcreative","Ad creative","reports","film",{k:"adcreative",sub:"Scripts, briefs and finished ads"}],["an:seo","SEO & Ads","reports","search",{k:"seo",sub:"Keywords, competitors and market position"}],["an:mreport","Marketing report","reports","bars",{k:"mreport",sub:"All your results in one marketing report",b:"AI"}],["an:publish","Publish to all","reports","send",{k:"publish",sub:"Post to every connected account"}],["an:optimizer","Optimizer & Publish","reports","star",{k:"optimizer",sub:"Optimise and publish videos"}]]},
+ {t:"Analytics",fold:true,open:true,items:[["an:website","Website","reports","globe",{k:"website",sub:"Speed, SEO and fixes for any website"}],["an:youtube","YouTube","reports","play",{k:"youtube",sub:"Channel stats and growth plan"}],["an:socialc","Connected accounts (live)","reports","share",{k:"socialc",sub:"Facebook, Instagram, TikTok, X, LinkedIn, Pinterest, YouTube and Google: connect once, analyze everything"}],["an:social","Other social (manual)","reports","users",{k:"social",sub:"Manual social profile analysis"}],["an:app","App","reports","phone",{k:"app",sub:"Store listing and app growth"}],["an:runadsgen","Run Ads General","reports","layers",{k:"runadsgen",sub:"Plan, launch and track a campaign"}],["an:runads","Run ads","reports","zap",{k:"runads",sub:"Launch and manage paid campaigns"}],["an:adcreative","Ad creative","reports","film",{k:"adcreative",sub:"Scripts, briefs and finished ads"}],["an:seo","SEO & Ads","reports","search",{k:"seo",sub:"Keywords, competitors and market position"}],["an:mreport","Marketing report","reports","bars",{k:"mreport",sub:"All your results in one marketing report",b:"AI"}],["an:publish","Publish to all","reports","send",{k:"publish",sub:"Post to every connected account"}],["an:optimizer","Optimizer & Publish","reports","star",{k:"optimizer",sub:"Optimise and publish videos"}]]},
  {t:"Admin",items:[["team","Team & access","team","share"]]}
 ];
 let MENU=SECTIONS.flatMap(x=>x.items);
@@ -363,7 +367,7 @@ function companySections(){const M=SECTIONS.flatMap(x=>x.items),p=(...ks)=>ks.ma
   return[{t:"Company",items:[["overview","Overview","leads","grid"]]},
   {t:"1 \u00b7 Analyze",items:p("an:website","an:socialc","an:youtube","an:social","an:app")},
   {t:"2 \u00b7 Optimize & publish",items:p("an:optimizer","an:publish","an:adcreative","an:seo")},
-  {t:"3 \u00b7 Ads & reporting",items:p("an:runads","an:mreport")},
+  {t:"3 \u00b7 Ads & reporting",items:p("an:runadsgen","an:runads","an:mreport")},
   {t:"4 \u00b7 Messaging",items:p("chats","automations","sources")},
   {t:"5 \u00b7 Outbound",items:p("prospects","sequences","inbox","obsettings")},
   {t:"6 \u00b7 CRM",items:p("dashboard","leads","deals","contacts","companies","tasks")},
@@ -393,7 +397,7 @@ function boot(){
   const lo=$("logout");if(lo)lo.onclick=logout;const pm=$("plusm");pm.innerHTML="";for(const e of["leads","deals","contacts","companies","tasks"])if(can(e,"c")){const b=h("button",null,label(ENT[e].one));b.onclick=()=>{pm.hidden=true;openRecord(e,null)};pm.appendChild(b)}
   $("plus").onclick=ev=>{ev.stopPropagation();pm.hidden=!pm.hidden};document.addEventListener("click",()=>pm.hidden=true);globalSearch();
   if(!first&&!MENU.some(m=>can(m[2],"v"))){V().innerHTML="<p class='bz-mut'>Your role has no modules yet. Ask an administrator.</p>";return}
-  const want=new URLSearchParams(location.search).get("an"),wk=MENU.find(m=>m[0]==="an:"+(want==="google"?"socialc":want));const ph=matchMedia("(max-width:760px)");ph.onchange=()=>location.reload();
+  const want=sessionStorage.getItem("ficx.campaignReturn")?"runadsgen":new URLSearchParams(location.search).get("an"),wk=MENU.find(m=>m[0]==="an:"+(want==="google"?"socialc":want));const ph=matchMedia("(max-width:760px)");ph.onchange=()=>location.reload();
   if(ph.matches){try{MOBI=phoneApp({h,add,api,icon,S,can,ENT,load,label,money,ago,date,A,mk,stc,ownerName,formEl,nav,show,close,convertLead,modalTask,quick,SECTIONS,nameOf,members,logout,coldEmail:r=>OUT.coldEmail(r),wsBar:()=>{const d=h("div");if(S.ws)workspaceBar(d,S.ws);return d}});if(wk)MOBI.nav(wk[0]);return}catch(e){console.error(e);MOBI=null;document.body.classList.remove("mapp-on")}}
   nav(wk?wk[0]:(first||"an:website"))}
 function gate(st,me){
@@ -410,8 +414,21 @@ async function starterBar(){try{
   go.href="/#demo";go.target="_blank";x.title="Hide";x.onclick=()=>{try{sessionStorage.setItem("fx-starter-x","1")}catch(e){}bar.remove()};
   add(bar,txt,go,x);const top=document.querySelector(".bx-top");if(top)top.after(bar)}catch(e){}}
 async function start(){try{
-  let ws=null;try{ws=await initWorkspace("crm");if(!ws&&location.pathname!=="/crm")return;if(!ws)return}catch(e){console.error(e)}
+  let ws=null;try{ws=await initWorkspace("crm",{embed:!!embeddedView});if(!ws&&location.pathname!=="/crm")return;if(!ws)return}catch(e){console.error(e)}
   S.ws=ws;if(ws&&ws.mode==="company"){SECTIONS=companySections();MENU=SECTIONS.flatMap(x=>x.items)}
   if(ws&&ws.mode==="company"){const a=document.querySelector('.bx-top a[href="/dashboard"]');if(a)a.hidden=true}
-  const me=await api("GET","/api/crm/me");S.me=me;if(me.state!=="ok"){gate(me.state,me);return}S.team=await api("GET","/api/crm/team");boot();starterBar()}catch(x){V().innerHTML="";V().appendChild(h("p","bz-err",x.message))}}
+  const me=await api("GET","/api/crm/me");S.me=me;if(me.state!=="ok"){gate(me.state,me);return}S.team=await api("GET","/api/crm/team");
+  if(embeddedView){
+    const tool=MENU.find(x=>x[0]===embeddedView&&!x[0].startsWith("an:"));
+    if(!tool||!can(tool[2],"v"))throw new Error("Your role does not include this tool. Ask the CRM owner for access.");
+    S.view=tool[0];
+    await show(S.view);
+    if(S.view==="leads"&&campaignParams.get("lead")){
+      const record=A(S.data.leads).find(l=>l.id===campaignParams.get("lead"));
+      if(record)openRecord("leads",record);
+    }
+    if(S.view==="sources"&&campaignParams.get("wa"))V().lastElementChild?.scrollIntoView({block:"start"});
+    return;
+  }
+  boot();starterBar()}catch(x){V().innerHTML="";V().appendChild(h("p","bz-err",x.message))}}
 onAuthStateChanged(auth,u=>{if(!u){location.href="/app";return}start()});

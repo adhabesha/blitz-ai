@@ -7,7 +7,7 @@ const TYPES={
 };
 const PN={youtube:"YouTube",facebook:"Facebook Page",instagram:"Instagram",tiktok:"TikTok",telegram:"Telegram"};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-let per={},auth,conn={},type="short",plats=new Set(),file=null,ui={},meta=null,tt=null,ttInfo=null;
+let workspace=null,per={},auth,conn={},type="short",plats=new Set(),file=null,ui={},meta=null,tt=null,ttInfo=null;
 function verdict(p){
   if(p==="telegram"&&file){const mb=file.size/1048576;if(type==="image"&&mb>10)return{block:"photo over 10 MB"};if(type!=="image"&&mb>50)return{block:"video over 50 MB"};return{}}
   if(!meta)return{};
@@ -24,7 +24,8 @@ function verdict(p){
   return{};
 }
 
-export function mountPublish(root,a){
+export function mountPublish(root,a,hooks){
+  workspace=hooks;
   auth=a;root.innerHTML="";
   const w=h("div","wide");root.appendChild(w);
   w.appendChild(h("p","bz-mut","One upload, many platforms. Pick what you are posting, choose the platforms, and ficx sends it to each connected account."));
@@ -86,7 +87,11 @@ export async function refresh(){
   takeDraft();loadSched();
 }
 function takeDraft(){
+  if(workspace)return;
   const d=window.__bzDraft;if(!d)return;window.__bzDraft=null;
+  fillPost(d);
+}
+export function fillPost(d){
   if(d.caption!=null&&d.caption!=="")ui.cap.value=d.caption;
   if(d.title!=null)ui.title.value=d.title;
   if(d.topic!=null)ui.topic.value=d.topic;
@@ -359,22 +364,25 @@ async function submit(){
   }
   if(ui.when.value)fd.append("schedule",new Date(ui.when.value).toISOString());
   fd.append("file",file);
-  ui.go.disabled=true;ui.bar.hidden=false;ui.barI.style.width="0";ui.jobs.innerHTML="";
+  workspace?.lock(true);ui.go.disabled=true;ui.bar.hidden=false;ui.barI.style.width="0";ui.jobs.innerHTML="";
   try{
+    const company=localStorage.getItem("ficx.co");
     const tok=await auth.currentUser.getIdToken();
     const id=await new Promise((res,rej)=>{
-      const x=new XMLHttpRequest();x.open("POST","/api/publish");x.setRequestHeader("Authorization","Bearer "+tok);
+      const x=new XMLHttpRequest();x.open("POST","/api/publish");x.setRequestHeader("Authorization","Bearer "+tok);if(company)x.setRequestHeader("X-Company",company);
       x.upload.onprogress=e=>{if(e.lengthComputable){const p=Math.round(e.loaded/e.total*100);ui.barI.style.width=p+"%";ui.msg.textContent="Uploading to ficx… "+p+"%"}};
       x.onload=()=>{if(x.status<300){try{res(JSON.parse(x.responseText).id)}catch(e){rej(new Error("Unexpected reply"))}}else rej(new Error(x.responseText||("Upload failed ("+x.status+")")))};
       x.onerror=()=>rej(new Error("The connection dropped while uploading. Try again, or use a smaller file."));x.send(fd)});
     ui.msg.textContent="Publishing to each platform… keep this page open.";
+    workspace?.posted({id,platforms:list,schedule:fd.get("schedule")});
+    let finished=false;
     for(let i=0;i<900;i++){
       let d;try{d=await api("GET","/api/publish/status?id="+id)}catch(e){await sleep(4000);continue}
-      render(d);if(d.done)break;await sleep(3000);
+      render(d);if(d.done){finished=true;workspace?.posted({id,items:d.items});break;}await sleep(3000);
     }
-    ui.msg.textContent="Finished.";loadSched();
+    ui.msg.textContent=finished?"Finished. Check each platform below.":"Still processing. Check status before resubmitting.";loadSched();
   }catch(e){ui.msg.textContent=e.message}
-  ui.go.disabled=false;
+  ui.go.disabled=false;workspace?.lock(false);
 }
 const SN={pending:"Waiting",running:"Uploading",done:"Posted",failed:"Failed"};
 let schedTimer=null,pingTimer=null;
