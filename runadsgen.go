@@ -25,6 +25,7 @@ import (
 var rgFS embed.FS
 
 func registerRunAdsGen(mux *http.ServeMux, s *server) {
+	registerLeadPages(mux, s)
 	static := http.FileServer(http.FS(rgFS))
 	mux.HandleFunc("/runadsgen/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="description" content="{{.Intro}}">
+<title>{{if .Confirmation}}{{.Thanks}}{{else}}{{.Headline}}{{end}} · {{.Company}}</title>
+<link rel="stylesheet" href="/runadsgen/lead-page.css">
+</head>
+<body data-tone="{{.Color}}" data-font="{{.Font}}" data-layout="{{.Layout}}">
+<header class="mast">
+  <a class="brand" {{if and .Site (linkOK .Site) (not .Preview)}}href="{{.Site}}" target="_blank" rel="noopener noreferrer"{{end}}>
+    {{if .Logo}}<img src="{{asset .Logo}}" alt="{{.Company}}">{{else}}<span class="symbol" aria-hidden="true"></span><span>{{.Company}}</span>{{end}}
+  </a>
+  {{if and .Site (linkOK .Site)}}<a class="visit" {{if not .Preview}}href="{{.Site}}" target="_blank" rel="noopener noreferrer"{{end}}>Company website <span aria-hidden="true">↗</span></a>{{end}}
+</header>
+{{if .Confirmation}}
+<main class="success">
+  <div class="seal" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none"><path d="m11 24 9 9 17-18" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+  <h1>{{.Thanks}}</h1>
+  <p class="intro">{{.Next}}</p>
+  <div class="next">
+    {{if and .Action .ActionURL (linkOK .ActionURL)}}<a class="primary" {{if not .Preview}}href="{{.ActionURL}}" target="_blank" rel="noopener noreferrer"{{end}}>{{.Action}} <span aria-hidden="true">→</span></a>{{end}}
+    {{if .WhatsApp}}<a class="secondary" {{if not .Preview}}href="https://wa.me/{{.WhatsApp}}?text=Hi%2C%20I%20just%20sent%20a%20request.%20%5Bficx%3A{{.Tag}}%5D" target="_blank" rel="noopener noreferrer"{{end}}>Chat on WhatsApp ↗</a>{{end}}
+  </div>
+  {{if and .Site (linkOK .Site)}}<a class="home" {{if not .Preview}}href="{{.Site}}" target="_blank" rel="noopener noreferrer"{{end}}>Visit {{.Company}} ↗</a>{{end}}
+</main>
+{{else}}
+<main class="split">
+  <article>
+    {{if .Kicker}}<div class="kicker">{{.Kicker}}</div>{{end}}
+    <h1>{{.Headline}}</h1>
+    {{if .Intro}}<p class="intro">{{.Intro}}</p>{{end}}
+    {{if .Benefits}}<ul>{{range lines .Benefits}}<li>{{.}}</li>{{end}}</ul>{{end}}
+    {{if .Photo}}<img class="offer" src="{{asset .Photo}}" alt="{{.Alt}}">{{end}}
+    {{if .Quote}}<figure><blockquote>“{{.Quote}}”</blockquote><figcaption>— {{.Attribution}}</figcaption></figure>{{end}}
+    {{if .Blocks}}<a class="skip" href="#request">{{.Button}} ↓</a>{{end}}
+    {{range .Blocks}}
+      {{if eq .Kind "faq"}}<details><summary>{{.Title}}</summary><p>{{.Body}}</p></details>
+      {{else}}<section>
+        {{if .Title}}<h2>{{.Title}}</h2>{{end}}
+        {{if eq .Kind "list"}}<ul>{{range lines .Body}}<li>{{.}}</li>{{end}}</ul>
+        {{else if eq .Kind "image"}}{{if .Image}}<img loading="lazy" class="offer" src="{{asset .Image}}" alt="{{.Alt}}">{{end}}{{if .Body}}<p>{{.Body}}</p>{{end}}
+        {{else}}<p>{{.Body}}</p>{{end}}
+      </section>{{end}}
+    {{end}}
+  </article>
+  <form id="request" action="{{.Path}}" method="post" aria-labelledby="form-title">
+    <h2 id="form-title">{{.FormTitle}}</h2>
+    {{if .Hint}}<p class="hint">{{.Hint}}</p>{{end}}
+    {{if .Error}}<p class="error" tabindex="-1" autofocus role="alert">{{.Error}}</p>{{end}}
+    <input type="hidden" name="receipt" value="{{.Receipt}}">
+    <input type="hidden" name="version" value="{{.Version}}">
+    <input type="hidden" name="utm_source" value="{{.Values.Get "utm_source"}}">
+    <input type="hidden" name="utm_medium" value="{{.Values.Get "utm_medium"}}">
+    <input type="hidden" name="utm_content" value="{{.Values.Get "utm_content"}}">
+    <label class="trap" aria-hidden="true">Fax<input name="fax" tabindex="-1" autocomplete="off"></label>
+    {{range .Fields}}
+    {{$f:=.}}{{$value:=$.Input .Key}}
+    {{if eq .Kind "radio"}}
+      <fieldset><legend>{{.Label}}{{if .Required}} *{{end}}</legend>
+      {{range lines .Options}}<label class="choice"><input type="radio" name="answer_{{$f.Key}}" value="{{.}}" {{if eq $value .}}checked{{end}} {{if $f.Required}}required{{end}}><span>{{.}}</span></label>{{end}}</fieldset>
+    {{else if eq .Kind "checkbox"}}
+      <label class="choice"><input name="answer_{{.Key}}" type="checkbox" value="Yes" {{if eq $value "Yes"}}checked{{end}} {{if .Required}}required{{end}}><span>{{.Label}}{{if .Required}} *{{end}}</span></label>
+    {{else}}
+      <label>{{.Label}}{{if .Required}} *{{end}}
+      {{if eq .Kind "select"}}<select name="answer_{{.Key}}" {{if .Required}}required{{end}}>
+        <option value="">{{if .Placeholder}}{{.Placeholder}}{{else}}Select an option{{end}}</option>
+        {{range lines .Options}}<option value="{{.}}" {{if eq $value .}}selected{{end}}>{{.}}</option>{{end}}
+      </select>
+      {{else if eq .Kind "textarea"}}<textarea name="answer_{{.Key}}" placeholder="{{.Placeholder}}" rows="3" maxlength="1000" {{if .Required}}required{{end}}>{{$value}}</textarea>
+      {{else}}<input name="answer_{{.Key}}" type="{{inputType .Kind}}" autocomplete="{{autofill .Kind}}" placeholder="{{.Placeholder}}" value="{{$value}}" {{if .Required}}required{{end}} {{if eq .Kind "number"}}step="any"{{end}} maxlength="{{if eq .Kind "tel"}}40{{else if eq .Kind "email"}}160{{else if eq .Kind "text"}}250{{else}}120{{end}}">
+      {{end}}</label>
+    {{end}}
+    {{end}}
+    <button class="primary" type="submit" {{if .Preview}}disabled{{end}}>{{.Button}} <span aria-hidden="true">→</span></button>
+    <p class="notice">{{.Notice}} {{if and .Privacy (linkOK .Privacy)}}<a {{if not .Preview}}href="{{.Privacy}}" target="_blank" rel="noopener noreferrer"{{end}}>Privacy policy</a>{{end}}</p>
+  </form>
+</main>
+{{end}}
+<footer>{{.Company}}</footer>
+</body></html>
