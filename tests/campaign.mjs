@@ -102,6 +102,7 @@ try{
   await click("Activate and start spending");await expectText("amount does not match");
   await click("Publish to all");
   await click("Image");await root.locator("input[type=file]").setInputFiles(image);
+  assert.equal(await root.locator(".rg-tool .chip.on").count(),0);
   await click("Facebook Page");await click("Publish");await expectText("Finished.");
   await step(5);await expectText("Matched lead");
   assert.equal(await root.getByText("Other campaign").count(),0);

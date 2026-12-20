@@ -102,7 +102,7 @@ function drawType(){
   const t=TYPES[type];
   ui.seg.querySelectorAll("button").forEach(b=>b.classList.toggle("on",b.dataset.t===type));
   ui.hint.textContent=t.hint;ui.file.accept=t.accept;
-  plats=new Set(t.plats.filter(p=>conn[p]));
+  plats=new Set(workspace?[]:t.plats.filter(p=>conn[p]));
   drawPlats();
 }
 function drawPlats(){

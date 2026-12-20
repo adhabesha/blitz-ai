@@ -96,7 +96,7 @@ function briefCard() {
   const bar = $("div", "rg-btns"); bar.style.marginTop = "10px";
   const ok = $("label", "rg-chk"), cb = $("input"); cb.type = "checkbox"; cb.id = "rg-ack"; add(ok, cb, $("span", null, "Create a plan only. Launch and spending require separate actions."));
   const go = btn(state.plan ? "Re-analyze with these inputs" : "Analyze and build my 4-week plan", "pri", async () => {
-    if (!cb.checked) { err = "Tick the box first."; return render(); }
+    if (!cb.checked) return problem("Confirm you want to generate a plan.");
     if (!b.name || !(b.budget > 0)) { err = "Say what you are advertising and set a monthly budget."; return render(); }
     if (!(b.cap > 0)) b.cap = b.budget;
     if (!channels().length) { err = "Tick at least one connected account or channel above."; return render(); }
@@ -280,6 +280,7 @@ const subviews={
   leads:[["inbox","Campaign leads"],["chats","Chats"],["leads","CRM leads"],["deals","Deals"],["automations","Automations"],["tasks","Tasks"],["prospects","Prospects"],["sequences","Sequences"],["mail","Email inbox"],["obsettings","Email setup"],["contacts","Contacts"],["companies","Companies"]],
   track:[["live","Meta performance"],["score","Weekly review"],["mreport","Marketing report"],["dashboard","CRM revenue"],["website","Website"],["youtube","YouTube"]]
 };
+const drafts=new Map();
 let project,projects=[],scope,storeKey,revision=0,dirty=false,pending,saveT,saving="",tab,view,loading=false,focusLead="",jobs=0;
 const cached=new Map();
 const card=(title,note)=>add($("section","rg-card"),$("h3",null,title),note&&$("p","rg-mut",note));
@@ -324,7 +325,11 @@ async function selectProject(id,isNew=false){
     ov.textContent="Loading campaign…";
     const r=isNew?{revision:0}:await api("GET","/api/rag/state?id="+id);
     project=id;revision=r.revision||0;
-    state={...fresh(),...r.state,brief:{...fresh().brief,...r.state?.brief}};
+    const saved={...fresh(),...r.state,brief:{...fresh().brief,...r.state?.brief}};
+    if(!drafts.has(id))drafts.set(id,{});
+    state=drafts.get(id);
+    for(const k of Object.keys(state))delete state[k];
+    Object.assign(state,saved);
     if(!r.state)state.brief.url=activeCompany()?.website||"";
     if(!state.tag)state.tag="campaign-"+token().slice(0,10);
     state.tracking||={source:"meta",medium:"paid-social",content:"variant-a",destination:"website"};
@@ -340,6 +345,7 @@ async function selectProject(id,isNew=false){
 }
 function go(next,sub,refill=false,lead=""){
   if(loading||!state)return;
+  if(busy||scriptBusy)return problem("Wait for the current analysis to finish.");
   tab=next;view=sub||subviews[next][0][0];focusLead=lead;
   state.tab=tab;state.view=view;err="";
   if(refill)state.fill=view;
@@ -422,7 +428,10 @@ function fillTool(m,kind){
     m.fillPost({title:(d.head||b.title||b.name||"").slice(0,100),caption:[d.prim||b.text,url].filter(Boolean).join("\n\n"),topic:b.name});
   }
 }
-function lock(on){jobs=Math.max(0,jobs+(on?1:-1))}
+function lock(on){
+  jobs=Math.max(0,jobs+(on?1:-1));
+  for(const n of ov.querySelectorAll(".rg-head select,.rg-head button:not(.rg-save)"))n.disabled=!!(jobs||scriptBusy||busy);
+}
 function nativeTool(kind){
   const c=card(({ideas:"Build on a winning ad",post:"Publish to all",paid:"Run ads · Meta"})[kind],
     kind==="ideas"?"Use an existing winner or paste a reference. Generate original variations, then change one thing at a time.":
