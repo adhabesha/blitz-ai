@@ -1,3 +1,5 @@
+import {pageBuilder} from "./page-editor.js";
+import {addPageStats} from "./page-stats.js";
 import {api,copy} from "/static/ui.js";
 import {activeCompany,coId} from "/static/workspace.js";
 import {linksPanel,setupGuide,launchHelp,checklist} from "./guide.js";
@@ -279,12 +281,17 @@ function scriptCard() {
 const stages=[["brief","Accounts & plan"],["setup","Set up"],["create","Create ads"],["launch","Launch"],["leads","Follow up"],["track","Track results"]];
 const subviews={
   brief:[["brief","Campaign brief"],["plan","Strategy & weeks"],["socialc","Account tools"]],
-  setup:[["guide","Setup guide"],["links","Tracking links"],["sources","Lead sources"],["whatsapp","WhatsApp"],["test","Check access"]],
+  setup:[["guide","Setup guide"],["landing","Landing page"],["links","Tracking links"],["sources","Lead sources"],["whatsapp","WhatsApp"],["test","Check access"]],
   create:[["ideas","Similar ads"],["script","Research & script"],["optimizer","Optimizer"],["seo","Search & competitors"]],
   launch:[["paid","Run ads"],["post","Publish to all"],["manual","Other ad formats"]],
   leads:[["inbox","Campaign leads"],["chats","Chats"],["leads","CRM leads"],["deals","Deals"],["automations","Automations"],["tasks","Tasks"],["prospects","Prospects"],["sequences","Sequences"],["mail","Email inbox"],["obsettings","Email setup"],["contacts","Contacts"],["companies","Companies"]],
   track:[["live","Meta performance"],["score","Weekly review"],["mreport","Marketing report"],["dashboard","CRM revenue"],["website","Website"],["youtube","YouTube"]]
 };
+let canLeave=null,pagePending=null;
+function exitEditor(){
+  if(canLeave&&!canLeave())return false;
+  canLeave=null;pagePending=null;return true;
+}
 const drafts=new Map();
 let project,projects=[],scope,storeKey,revision=0,dirty=false,pending,saveT,saving="",tab,view,loading=false,focusLead="",jobs=0;
 const cached=new Map();
@@ -326,6 +333,7 @@ async function flush(){
 function token(){return Array.from(crypto.getRandomValues(new Uint8Array(12)),n=>n.toString(16).padStart(2,"0")).join("")}
 async function selectProject(id,isNew=false){
   if(loading||busy||scriptBusy||jobs){problem("Wait for the current operation to finish.");return}
+  if(!exitEditor())return;
   loading=true;
   if(!await flush()){loading=false;return}
   try{
@@ -356,6 +364,7 @@ async function selectProject(id,isNew=false){
 function go(next,sub,refill=false,lead=""){
   if(loading||!state)return;
   if(busy||scriptBusy)return problem("Wait for the current analysis to finish.");
+  if(!exitEditor())return;
   tab=next;view=sub||subviews[next][0][0];focusLead=lead;
   state.tab=tab;state.view=view;err="";
   if(refill)state.fill=view;
@@ -384,7 +393,9 @@ function trackedLink(t=state.tracking){
     return "https://wa.me/"+phone+"?text="+encodeURIComponent((t.greeting||"Hi, I would like more information.")+" [ficx:"+state.tag+"]");
   }
   try{
-    const url=new URL(t.destination==="form"?t.form:state.brief.url);
+    const hosted=t.destination==="landing";
+    if(hosted&&(!state.landing?.live||!/^[a-f0-9]{32}$/.test(state.landing.id)))return "";
+    const url=new URL(hosted?location.origin+"/p/"+state.landing.id:t.destination==="form"?t.form:state.brief.url);
     if(url.protocol!=="https:"||url.username||url.password)return "";
     for(const [k,v] of Object.entries({source:t.source,medium:t.medium,campaign:state.tag,content:t.content})){
       if(!v)return "";
@@ -407,7 +418,11 @@ function embedded(){
   return c;
 }
 function services(){
-  return {$,add,btn,link,row,card,chooser,field,api,state,channels,go,save,record,problem,trackedLink,copyBox,scope,render,inp,lock};
+  return {$,add,btn,link,row,card,chooser,field,api,state,channels,go,save,record,problem,trackedLink,copyBox,scope,render,inp,lock,
+    project,company:activeCompany(),flush,
+    guard:(leave,dirty)=>{canLeave=leave;pagePending=dirty},
+    invalidateLinks:()=>{for(const k of ["paid","post"]){const item=cached.get(project+"/"+k);if(item)item.refreshLink=true}}
+  };
 }
 function readiness(){
   const c=card("Check connected tools","Check posting access, ad permissions, pixels and recent organic activity. This check never launches an ad.");
@@ -435,7 +450,7 @@ function fillTool(m,kind){
       budget:Number.isFinite(amount)?Math.floor(Math.min(cap,amount)/30*100)/100:"",days:7});
   }else{
     const url=trackedLink({...t,medium:"organic-social",source:"social"});
-    m.fillPost({title:(d.head||b.title||b.name||"").slice(0,100),caption:[d.prim||b.text,url].filter(Boolean).join("\n\n"),topic:b.name});
+    m.fillPost({link:url,title:(d.head||b.title||b.name||"").slice(0,100),caption:[d.prim||b.text,url].filter(Boolean).join("\n\n"),topic:b.name});
   }
 }
 function lock(on){
@@ -495,7 +510,12 @@ function nativeTool(kind){
       item.module=m;
       if(target===state){fillTool(m,kind);if(state.fill===kind)delete state.fill}
     }).catch(e=>{item.root.textContent=e.message;cached.delete(key)});
-  }else if(state.fill===kind&&item.module){fillTool(item.module,kind);delete state.fill}
+  }else if(state.fill===kind&&item.module){fillTool(item.module,kind);delete state.fill;item.refreshLink=false}
+  else if(item.refreshLink&&item.module){
+    if(kind==="paid")item.module.fillCampaign({link:trackedLink()});
+    if(kind==="post")item.module.setPageLink(trackedLink({...state.tracking,medium:"organic-social",source:"social"}));
+    item.refreshLink=false;
+  }
   return add(c,item.root);
 }
 function render(){
@@ -535,6 +555,7 @@ function render(){
       add(w,phasesBlock());
     }else add(w,add(card("Plan your first four weeks","Choose accounts, describe the offer and enter a budget to build a plan."),btn("Edit brief","pri",()=>go("brief"))));
   }else if(view==="guide")add(w,setupGuide(x));
+  else if(view==="landing")add(w,pageBuilder(x));
   else if(view==="links")add(w,linksPanel(x));
   else if(view==="test")add(w,readiness());
   else if(view==="manual")add(w,launchHelp(x));
@@ -543,7 +564,7 @@ function render(){
     if(view==="paid")add(w,checklist(x));
     add(w,nativeTool(view));
   }else if(view==="inbox")add(w,crmSummary(x));
-  else if(view==="live")add(w,performancePanel(x));
+  else if(view==="live"){addPageStats(w,x);add(w,performancePanel(x))}
   else if(view==="score")add(w,weeklySummary(x),numbersCard(),evalCards(),phasesBlock());
   else add(w,embedded());
   const i=stages.findIndex(([k])=>k===tab);
@@ -570,7 +591,7 @@ export async function mount(root,userAuth){
   ov=root;auth=userAuth;scope=coId();
   storeKey="ficx.campaign."+auth.currentUser.uid+"."+scope;
   window.addEventListener("storage",e=>{if(e.key==="ficx.co"&&scope!==coId())location.reload()});
-  window.addEventListener("beforeunload",e=>{if(dirty||pending||jobs){e.preventDefault();e.returnValue=""}});
+  window.addEventListener("beforeunload",e=>{if(dirty||pending||jobs||pagePending?.()){e.preventDefault();e.returnValue=""}});
   document.addEventListener("visibilitychange",()=>{if(document.hidden&&dirty)flush()});
   const data=await api("GET","/api/rag/state?list=1").catch(e=>{ov=null;throw e});
   projects=(data.items||[]).sort((a,b)=>String(b.updated).localeCompare(String(a.updated)));

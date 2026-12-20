@@ -7,7 +7,7 @@ const rate=(a,b,s="")=>b?n(a/b)+s:"—";
 const pct=(a,b)=>rate(100*a,b,"%");
 const qualified=l=>["qualified","converted"].includes(l.status);
 const clean=s=>String(s||"").toLowerCase().trim();
-const isMatch=(l,s)=>l.campaignId&&s.meta?.id?l.campaignId===s.meta.id:
+const isMatch=(l,s)=>s.landing?.id&&l.landingPages?.includes(s.landing.id)?true:l.campaignId&&s.meta?.id?l.campaignId===s.meta.id:
   !!clean(l.campaign)&&[s.tag,s.meta?.name].filter(Boolean).some(v=>clean(v)===clean(l.campaign));
 const handle=(el,e)=>{el.textContent=e.message||String(e)};
 const source=l=>l.utmSource||l.source||"manual";

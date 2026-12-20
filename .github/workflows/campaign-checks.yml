@@ -18,14 +18,25 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: Prepare campaign page code for review
-        run: gofmt -w lead_page.go lead_page_test.go lead_publish.go
-      - uses: actions/upload-artifact@v4
+      - uses: actions/setup-java@v4
         with:
-          name: formatted-landing
-          path: lead_*.go
-          retention-days: 1
-      - run: go test ./...
+          distribution: temurin
+          java-version: '21'
+      - name: Test hosted pages against an isolated Firestore emulator
+        env:
+          FIRESTORE_EMULATOR_HOST: 127.0.0.1:8787
+        run: |
+          curl -fsSL --retry 3 https://storage.googleapis.com/firebase-preview-drop/emulator/cloud-firestore-emulator-v1.23.0.jar -o "$RUNNER_TEMP/firestore.jar"
+          echo "05fc86a1b77fd2c2cb145b54a23755a48fdd990699aff2916b8d560bff55867a  $RUNNER_TEMP/firestore.jar" | sha256sum -c -
+          java -jar "$RUNNER_TEMP/firestore.jar" --host 127.0.0.1 --port 8787 > "$RUNNER_TEMP/firestore.log" 2>&1 &
+          emulator=$!
+          trap 'kill "$emulator" || true' EXIT
+          for n in {1..40}; do
+            if curl -s http://127.0.0.1:8787/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -s http://127.0.0.1:8787/ >/dev/null || { tail -50 "$RUNNER_TEMP/firestore.log"; exit 1; }
+          go test -v ./...
       - run: go build -o "$RUNNER_TEMP/ficx" .
   browser:
     runs-on: ubuntu-latest

@@ -21,7 +21,7 @@ const urls={
 };
 function steps({state,channels}){
   const active=channels(),dest=state.tracking.destination;
-  const meta=active.includes("meta")||!active.length,web=dest==="website",wa=dest==="whatsapp";
+  const meta=active.includes("meta")||!active.length,web=dest==="website",wa=dest==="whatsapp",hosted=dest==="landing";
   return [
     ["access","Confirm ownership and billing",[
       "Choose the current company. Check the profile, Page and handle under Accounts & plan. Use Connect for any missing account and approve only the assets you manage.",
@@ -30,9 +30,14 @@ function steps({state,channels}){
     ],"The correct accounts appear and the intended person can manage ads.",["business","ads","metaHelp"],["Check access","setup","test"]],
     ["crm","Set up lead collection",[
       "Open Lead sources. Create a CRM workspace if prompted. Confirm the team has access to leads, assign a responder and agree who covers missed replies.",
-      "For a hosted form, choose Ficx lead form in Tracking links and load this company’s form. For your own site, send contact details and the UTM fields to the company webhook from Lead sources.",
+      "Use Landing page to publish your offer and form with automatic CRM delivery. If using a form on your own site, send its fields to the company webhook in Lead sources.",
       "For Meta lead forms, connect the correct shared Pages under Lead sources, subscribe to lead notifications and use Sync to import existing submissions."
     ],"A new test contact appears once with an owner, source and campaign.",[],["Lead sources","setup","sources"]],
+    hosted&&["hosted","Build your landing page and form",[
+      "Open Landing page. Review the company website, upload a logo and offer photo if you have them, and match the headline to the ad. Add a real testimonial only with permission.",
+      "Use Sections to add details or FAQs. In Form, require email or phone and add a single qualification question. In Thank you, explain when you will reply and optionally link to booking, WhatsApp or a download.",
+      "Preview on phone and full width. Save your draft, then publish. Use Tracking links to test the public page with a fresh email. Check that the confirmation opens and the answers appear in Campaign leads."
+    ],"You have a live campaign link and a successful test in CRM.",[],["Edit landing page","setup","landing"]],
     wa&&["wa","Connect WhatsApp and test a chat",[
       "Use the business number customers should reach. Complete its business profile, hours, greeting and away message. Link it to the correct Facebook Page.",
       "For chat inside Ficx, open the Meta app for that business. In WhatsApp API setup find the Phone number ID. Have an administrator create a system user token with access to the number.",
@@ -83,7 +88,8 @@ export function setupGuide(x){
   const {state,card,$,add,row,btn,go,save,render}=x;
   const list=steps(x),done=id=>state.done["setup:"+id];
   const count=list.filter(([id])=>done(id)).length;
-  const c=card("Setup guide · "+count+" of "+list.length+" checked","Choose Tracking links first to tailor these steps to your website, hosted form or WhatsApp. Check off each step after testing it.");
+  const c=card("Setup guide · "+count+" of "+list.length+" checked","Start with a Ficx landing page or choose another destination in Tracking links. Check off each step after testing it.");
+  add(c,row(btn(state.landing?.live?"Edit landing page":"Build a landing page","pri",()=>go("setup","landing")),btn("Choose destination","",()=>go("setup","links"))));
   const progress=$("progress");progress.max=list.length;progress.value=count;add(c,progress);
   for(const [i,[id,title,instructions,check,refs,action]] of list.entries()){
     const d=$("details","rg-detail");d.open=list.find(([k])=>!done(k))?.[0]===id;
@@ -132,7 +138,7 @@ export function launchHelp(x){
 export function linksPanel({state,save,render,trackedLink,card,chooser,inp,field,$,add,btn,row,copyBox,go,api,problem,link}){
   const t=state.tracking,c=card("Where should a click go?","Use a unique campaign tag across your ads, CRM and website. Keep it unchanged once links are shared.");
   const refresh=()=>{save();render()};
-  const dest=chooser([["website","Your website"],["form","Ficx lead form"],["whatsapp","WhatsApp chat"]],t.destination,v=>{t.destination=v;refresh()},"Destination");
+  const dest=chooser([["landing","Ficx landing page"],["website","Your website"],["form","Ficx lead form"],["whatsapp","WhatsApp chat"]],t.destination,v=>{t.destination=v;refresh()},"Destination");
   const label=inp("tag","campaign-name","text",state);
   label.onchange=()=>{
     const value=label.value.trim().toLowerCase();
@@ -146,7 +152,8 @@ export function linksPanel({state,save,render,trackedLink,card,chooser,inp,field
     add(g,field("Business phone with country code",inp("phone","+…","tel",t)),field("Opening message",inp("greeting","Hi, I would like more information.","text",t)));
     add(c,$("p","rg-mut","Use the number connected in Lead sources. The customer must send the message with its campaign tag for automatic matching."),btn("Connect WhatsApp","",()=>go("setup","whatsapp")));
   }else{
-    if(t.destination==="form")add(c,btn("Use this company’s hosted form","",async()=>{
+    if(t.destination==="landing")add(c,btn(state.landing?.live?"Edit landing page":"Build and publish a landing page","",()=>go("setup","landing")));
+    else if(t.destination==="form")add(c,btn("Use this company’s hosted form","",async()=>{
       try{const d=await api("GET","/api/crm/integrations");t.form=d.formUrl;refresh()}catch(e){problem(e.message)}
     }));
     else add(g,field("Landing page",inp("url","https://…")));
@@ -156,6 +163,6 @@ export function linksPanel({state,save,render,trackedLink,card,chooser,inp,field
   const result=$("div");
   const show=()=>{const url=trackedLink();result.replaceChildren();
     if(url)add(result,copyBox("Campaign link",url),row(link(url,"Test destination"),btn("Fill Run ads","pri",()=>go("launch","paid",true)),btn("Fill Publish to all","",()=>go("launch","post",true))));
-    else add(result,$("p","rg-mut","Complete the fields above. Website links must start with https://."))};
+    else add(result,$("p","rg-mut",t.destination==="landing"&&!state.landing?.live?"Publish a landing page to create the tracked link.":"Complete the fields above. Website links must start with https://."))};
   g.addEventListener("change",show);add(c,g,result);show();return c;
 }

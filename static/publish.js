@@ -91,7 +91,15 @@ function takeDraft(){
   const d=window.__bzDraft;if(!d)return;window.__bzDraft=null;
   fillPost(d);
 }
+let lastPageLink="";
+export function setPageLink(next){
+  let caption=ui.cap.value;
+  if(lastPageLink)caption=caption.replace(lastPageLink,"").trimEnd();
+  if(next&&!caption.includes(next))caption=[caption,next].filter(Boolean).join("\n\n");
+  ui.cap.value=caption;lastPageLink=next;
+}
 export function fillPost(d){
+  if(workspace)lastPageLink=d.link||"";
   if(d.caption!=null&&d.caption!=="")ui.cap.value=d.caption;
   if(d.title!=null)ui.title.value=d.title;
   if(d.topic!=null)ui.topic.value=d.topic;
