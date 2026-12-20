@@ -526,8 +526,8 @@ func (s *server) rgPlan(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	acc := s.rgAccounts(ctx, uid)
 	evidence := rgAccountText(acc.Accounts)
-	head := "You are a senior paid-ads strategist. Be concrete, honest and specific to this business. Never invent facts, prices, awards, statistics or results. Where a number is an assumption say so in the text. Money is real: Ficx creates paused Meta traffic or awareness image ads and requires a separate confirmation to activate. For native Leads, messaging or other providers use the provider launch guide. Respect the planning limit. Never suggest raising spend while tracking or lead quality is uncertain.\n\n" + rgGuide + "\n\nBRIEF\n" + rgBriefText(b, spend) + "\n\nMEASURED FROM THE OWNER'S CONNECTED ACCOUNTS\n" + evidence
-	stepShape := `{"id":"","title":"","how":"exact click-by-click or copy-paste text","needs":["facebook"|"instagram"|"tiktok"|"google"|"linkedin"|"none"],"link":"https://... (official page, optional)"}`
+	head := "You are a senior paid-ads strategist. Be concrete, honest and specific to this business. Never invent facts, prices, awards, statistics or results. Where a number is an assumption say so in the text. Money is real: Ficx creates paused Meta traffic or awareness image ads and requires a separate confirmation to activate. For native Leads, messaging or other providers use the provider launch guide. Respect the planning limit. Never suggest raising spend while tracking or lead quality is uncertain.\nFor every step, needs must be a JSON array of account IDs (facebook, instagram, tiktok, google, linkedin). Use [] when no account is required. Include only the IDs that step requires.\n\n" + rgGuide + "\n\nBRIEF\n" + rgBriefText(b, spend) + "\n\nMEASURED FROM THE OWNER'S CONNECTED ACCOUNTS\n" + evidence
+	stepShape := `{"id":"","title":"","how":"exact click-by-click or copy-paste text","needs":["facebook"],"link":"https://... (official page, optional)"}`
 	var prompt string
 	switch in.Stage {
 	case "analyze":

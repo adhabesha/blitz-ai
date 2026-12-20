@@ -43,7 +43,16 @@ async function respond(route){
     }
     return json(pages.get(key)||{state:null,revision:0});
   }
-  if(p==="/api/rag/plan")return json({result:{summary:"Plan ready",split:{meta:300},weeks:[]}});
+  if(p==="/api/rag/plan")return json({result:{
+    summary:"Plan ready",split:{meta:300},risks:"Check access first",channels:{id:"meta",why:"Test"},
+    audience:{targeting:"Local buyers"},weeks:[{week:1,kpis:{name:"Leads",target:4},steps:[
+      {id:"access",title:"Check Page access",needs:"meta"},
+      {id:"both",title:"Check two accounts",needs:"Facebook, Instagram"},
+      {id:"unsupported",title:"Review extra channel",needs:42},
+      {id:"network",title:"Network",needs:{platform:"linkedin"}},
+      {id:"regular",title:"Confirm campaign",needs:["facebook","meta","none",null]},null
+    ]}]
+  }});
   if(p==="/api/rag/script")return json({script:{title:"A test title",primaryText:"A test message"},searched:true});
   if(p==="/api/adcreative")return json({concepts:[{adCopy:{headline:"Try it",primary:"Book a demo",description:"Today"}}]});
   if(p==="/api/ads/accounts")return json({accounts:[account],maxDaily:20});
@@ -91,6 +100,33 @@ try{
   await root.locator("#rg-ack").check();
   await click("Analyze and build my 4-week plan");
   await expectText("Plan ready");
+  await expectText("Targets: Leads 4");
+  const openStep=async title=>{
+    const card=root.locator(".rg-step").filter({hasText:title});
+    await card.locator(".rg-sh").click();
+    return card;
+  };
+  const access=await openStep("Check Page access");
+  await access.getByText("Facebook connected").waitFor();
+  assert.equal(await (await openStep("Check two accounts")).locator(".rg-chip").count(),2);
+  await (await openStep("Review extra channel")).getByText(/Check which accounts/).waitFor();
+  await (await openStep("Network")).getByText(/LinkedIn/).waitFor();
+  assert.equal(await (await openStep("Confirm campaign")).locator(".rg-chip").count(),1);
+  await access.getByRole("button",{name:"Mark done"}).click();
+  await expectText("1/5");
+  await root.locator(".rg-save").click();
+  await root.locator(".rg-save:text-is('Saved')").waitFor();
+  // Reopen a pre-fix record, including a phase with a single step and a mixed needs value.
+  const legacy=pages.get("state").state;
+  legacy.phases=[{id:"p",label:"Next month",steps:{title:"Review assets",needs:{instagram:true,facebook:false}}}];
+  await page.reload();
+  await page.locator('[data-kind="runadsgen"]').click();
+  await expectText("Plan ready");await expectText("1/5");
+  await root.locator("summary").filter({hasText:"Next month"}).click();
+  await (await openStep("Review assets")).getByText(/instagram needed/).waitFor();
+  assert.equal(await root.getByText(/is not a function|couldn’t load|\[object Object\]/).count(),0);
+  console.log("Recovered a saved plan and preserved completed steps.");
+
   await step(2);await click("Tracking links");
   await expectText("Campaign link");
   assert.match(await root.locator(".rg-copy textarea").inputValue(),/ref=demo&.*utm_campaign=/);

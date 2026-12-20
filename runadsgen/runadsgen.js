@@ -1,3 +1,4 @@
+import {isRecord,rows,phrases,weekSteps,stepAccounts} from "./plan-data.js";
 import {pageBuilder} from "./page-editor.js";
 import {addPageStats} from "./page-stats.js";
 import {api,copy} from "/static/ui.js";
@@ -113,15 +114,23 @@ async function runPlan(stage, week) {
   err = ""; busy = stage === "analyze" ? "Analyzing your inputs and accounts…" : stage === "evaluate" ? "Evaluating your numbers…" : "Building days 31 to 90…"; render();
   try {
     const r = await api("POST", "/api/rag/plan", { stage, brief: briefPayload(), plan: { summary: state.plan && state.plan.summary, weeks: state.weeks, phases: state.phases }, actuals: state.actuals, week: week || 0 });
-    const res = r.result; ctx = r.accounts || ctx;
+    const res = r?.result;
+    if (!isRecord(res)) throw Error("The plan was incomplete. Please try again.");
+    if (Array.isArray(r.accounts?.accounts)) ctx = {...r.accounts,accounts:rows(r.accounts.accounts),adAccounts:rows(r.accounts.adAccounts)};
     if (stage === "analyze") {
-      state.plan = res; state.weeks = (res.weeks || []).map((w, i) => ({ ...w, week: w.week || i + 1 })); state.phases = []; state.evals = [];
+      const weeks = rows(res.weeks).map((w, i) => ({ ...w, week: w.week || i + 1 }));
+      if (!weeks.some(w => weekSteps(w.steps).length)) throw Error("No usable steps came back. Your saved plan is unchanged. Try again.");
+      state.plan = res; state.weeks = weeks; state.phases = []; state.evals = []; delete state.ninety;
       if (!state.brief.target && res.target && res.target.costPerResult) state.brief.target = Math.round(res.target.costPerResult * 100) / 100;
     } else if (stage === "evaluate") {
       state.evals.push({ at: new Date().toISOString(), week, ...res });
-      if (res.nextWeek && res.nextWeek.steps) state.weeks = state.weeks.filter(w => !(w.week === res.nextWeek.week && w.adjusted)).concat([{ ...res.nextWeek, adjusted: true }]);
+      if (weekSteps(res.nextWeek?.steps).length) state.weeks = state.weeks.filter(w => !(w.week === res.nextWeek.week && w.adjusted)).concat([{ ...res.nextWeek, adjusted: true }]);
       if (res.newTarget > 0 && !state.brief.target) state.brief.target = res.newTarget;
-    } else { state.phases = res.phases || []; state.ninety = res; }
+    } else {
+      const phases=rows(res.phases);
+      if (!phases.some(p => weekSteps(p.steps).length)) throw Error("No follow-up steps came back. Your plan is unchanged. Try again.");
+      state.phases = phases; state.ninety = res;
+    }
     if(stage==="analyze"){tab=state.tab="brief";view=state.view="plan"}
     save();
   } catch (e) { err = e.message; }
@@ -145,20 +154,23 @@ function stepCard(s, pre) {
   const body = $("div", "rg-sb"); body.hidden = !ui.open.has(id);
   h.onclick = () => { ui.open.has(id) ? ui.open.delete(id) : ui.open.add(id); body.hidden = !ui.open.has(id); };
   if (s.how) add(body, $("div", "rg-pre", s.how));
-  const needs = (s.needs || []).map(n => (n === "meta" ? "facebook" : n));
-  needs.forEach(n => { const ch = needChip(n); if (ch) add(body, ch); });
+  const {ids,review} = stepAccounts(s.needs);
+  for (const id of ids) add(body, needChip(id));
+  if (review) add(body, $("p", "rg-mut", "Check which accounts this step needs under Accounts & plan."));
   const bar = $("div", "rg-btns"); bar.style.marginTop = "8px";
   if (s.link && /^https:\/\//.test(s.link)) add(bar, link(s.link, "Open link"));
   add(bar, btn(done ? "Undo" : "Mark done", done ? "" : "pri", () => { if (done) delete state.done[id]; else state.done[id] = new Date().toISOString(); save(); render(); }));
   add(body, bar); add(card, h, body); return card;
 }
 function weekBlock(w, pre, label) {
-  const steps = w.steps || [], dn = steps.filter(s => state.done[pre + (s.id || s.title)]).length;
+  const steps = weekSteps(w.steps), dn = steps.filter(s => state.done[pre + (s.id || s.title)]).length;
   const d = $("details", "rg-phase"); const key = pre + "open"; if (ui.open.has(key)) d.open = true; d.ontoggle = () => { d.open ? ui.open.add(key) : ui.open.delete(key); };
   add(d, $("summary", null, (label || ("Week " + w.week)) + (w.title ? " · " + w.title : "") + "  ·  " + dn + "/" + steps.length));
   if (w.goal) add(d, $("p", "rg-mut", w.goal));
   steps.forEach(s => add(d, stepCard(s, pre)));
-  if ((w.kpis || []).length) add(d, $("div", "rg-pre", "Targets: " + w.kpis.map(k => k.name + " " + k.target).join(" · ")));
+  if (!steps.length) add(d, $("p","rg-mut","No readable steps for this period. You can continue with Set up or rebuild the plan from the brief."));
+  const kpis=[...phrases(w.kpis),...rows(w.kpis).map(k=>[k.name,k.target].filter(v=>v!=null).join(" "))];
+  if (kpis.length) add(d, $("div", "rg-pre", "Targets: " + kpis.join(" · ")));
   if (w.decision) add(d, $("div", "rg-stop", w.decision));
   return add($("div", "rg-card"), d);
 }
@@ -168,17 +180,17 @@ function planCard() {
   if (p.summary) add(c, $("div", "rg-pre", p.summary));
   if (p.audience) {
     add(c, $("b", null, "Audience: "), $("span", null, p.audience.primary || ""));
-    if ((p.audience.targeting || []).length) { const u = $("ul", "rg-ul"); p.audience.targeting.forEach(t => add(u, $("li", null, t))); add(c, u); }
+    if (phrases(p.audience.targeting).length) { const u = $("ul", "rg-ul"); phrases(p.audience.targeting).forEach(t => add(u, $("li", null, t))); add(c, u); }
   }
   const t = $("table", "rg-table"), hr = $("tr"); ["Channel", "Monthly", "Per day", "Why"].forEach(x => add(hr, $("th", null, x))); add(t, hr);
-  Object.keys(p.split || {}).forEach(k => { const r = $("tr"), why = (p.channels || []).find(x => x.id === k); add(r, $("td", null, k), $("td", null, cur + " " + Number(p.split[k]).toLocaleString("en-US")), $("td", null, p.dailyBudget && p.dailyBudget[k] ? cur + " " + p.dailyBudget[k] : "-"), $("td", null, why ? why.why : "")); add(t, r); });
+  Object.keys(p.split || {}).forEach(k => { const r = $("tr"), why = rows(p.channels).find(x => x.id === k); add(r, $("td", null, k), $("td", null, cur + " " + Number(p.split[k]).toLocaleString("en-US")), $("td", null, p.dailyBudget && p.dailyBudget[k] ? cur + " " + p.dailyBudget[k] : "-"), $("td", null, why ? why.why : "")); add(t, r); });
   add(c, t);
   if (p.monthlyBudget && state.brief.cap && p.monthlyBudget < state.brief.budget) add(c, $("p", "rg-mut", "Your planned budget was capped at " + cur + " " + p.monthlyBudget + " by the cap you approved."));
   if (p.target && p.target.explain) add(c, $("p", "rg-mut", "Target cost per result: " + (state.brief.target || "") + ". " + p.target.explain));
-  if ((p.risks || []).length) { add(c, $("b", null, "Risks")); const u = $("ul", "rg-ul"); p.risks.forEach(r => add(u, $("li", null, r))); add(c, u); }
-  if ((p.adIdeas || []).length) {
+  if (phrases(p.risks).length) { add(c, $("b", null, "Risks")); const u = $("ul", "rg-ul"); phrases(p.risks).forEach(r => add(u, $("li", null, r))); add(c, u); }
+  if (rows(p.adIdeas).length) {
     add(c, $("b", null, "Ad ideas"));
-    p.adIdeas.forEach(a => { const row = $("div", "rg-rec"); add(row, $("b", null, a.title || ""), $("div", "rg-mut", (a.description || "") + (a.hook ? " · Hook: " + a.hook : "")));
+    rows(p.adIdeas).forEach(a => { const row = $("div", "rg-rec"); add(row, $("b", null, a.title || ""), $("div", "rg-mut", (a.description || "") + (a.hook ? " · Hook: " + a.hook : "")));
       add(row, btn("Write a script for this idea", "", () => { state.brief.title = a.title || state.brief.title; state.brief.text = a.description || state.brief.text; go("create","script"); })); add(c, row); });
   }
   return c;
@@ -227,17 +239,17 @@ function evalCards() {
   state.evals.slice().reverse().forEach(e => {
     const c = $("div", "rg-card"); add(c, $("h3", null, "Evaluation after week " + e.week + " · " + (e.verdict || "")));
     if (e.headline) add(c, $("div", "rg-pre", e.headline));
-    (e.findings || []).forEach(f => { const d = $("div", "rg-find " + f.level); add(d, $("b", null, f.level), $("span", null, (f.channel ? f.channel + ": " : "") + f.rule + " "), $("span", "rg-mut", f.action)); add(c, d); });
-    if ((e.whatWorked || []).length) { add(c, $("b", null, "What worked")); const u = $("ul", "rg-ul"); e.whatWorked.forEach(x => add(u, $("li", null, x))); add(c, u); }
-    if ((e.whatToChange || []).length) { add(c, $("b", null, "What to change")); const u = $("ul", "rg-ul"); e.whatToChange.forEach(x => add(u, $("li", null, (x.change || "") + (x.why ? " — " + x.why : "")))); add(c, u); }
-    if ((e.budgetMoves || []).length) { add(c, $("b", null, "Budget moves")); const u = $("ul", "rg-ul"); e.budgetMoves.forEach(x => add(u, $("li", null, (x.channel || "") + ": " + (x.change || "") + (x.why ? " — " + x.why : "")))); add(c, u); }
+    rows(e.findings).forEach(f => { const d = $("div", "rg-find " + f.level); add(d, $("b", null, f.level), $("span", null, (f.channel ? f.channel + ": " : "") + f.rule + " "), $("span", "rg-mut", f.action)); add(c, d); });
+    if (phrases(e.whatWorked).length) { add(c, $("b", null, "What worked")); const u = $("ul", "rg-ul"); phrases(e.whatWorked).forEach(x => add(u, $("li", null, x))); add(c, u); }
+    if (rows(e.whatToChange).length) { add(c, $("b", null, "What to change")); const u = $("ul", "rg-ul"); rows(e.whatToChange).forEach(x => add(u, $("li", null, (x.change || "") + (x.why ? " — " + x.why : "")))); add(c, u); }
+    if (rows(e.budgetMoves).length) { add(c, $("b", null, "Budget moves")); const u = $("ul", "rg-ul"); rows(e.budgetMoves).forEach(x => add(u, $("li", null, (x.channel || "") + ": " + (x.change || "") + (x.why ? " — " + x.why : "")))); add(c, u); }
     add(w, c);
   });
   return w;
 }
 function phasesBlock() {
   const w = $("div");
-  if (state.ninety && state.ninety.summary) { const c = $("div", "rg-card"); add(c, $("h3", null, "Days 31 to 90")); add(c, $("div", "rg-pre", state.ninety.summary)); [["scaleRules", "Scale rules"], ["stopRules", "Stop rules"], ["risks", "Risks"]].forEach(([k, t]) => { if ((state.ninety[k] || []).length) { add(c, $("b", null, t)); const u = $("ul", "rg-ul"); state.ninety[k].forEach(x => add(u, $("li", null, x))); add(c, u); } }); add(w, c); }
+  if (state.ninety && state.ninety.summary) { const c = $("div", "rg-card"); add(c, $("h3", null, "Days 31 to 90")); add(c, $("div", "rg-pre", state.ninety.summary)); [["scaleRules", "Scale rules"], ["stopRules", "Stop rules"], ["risks", "Risks"]].forEach(([k, t]) => { if (phrases(state.ninety[k]).length) { add(c, $("b", null, t)); const u = $("ul", "rg-ul"); phrases(state.ninety[k]).forEach(x => add(u, $("li", null, x))); add(c, u); } }); add(w, c); }
   state.phases.forEach(p => { const sp = p.split ? " · " + Object.keys(p.split).map(k => k + " " + p.split[k]).join(", ") : ""; add(w, weekBlock({ ...p, title: "", goal: (p.goal || "") + sp }, p.id + ":", p.label)); });
   return w;
 }
@@ -262,14 +274,14 @@ function scriptCard() {
   const r = state.script; if (!r) return c;
   const s = r.script || {}, rs = r.research || {};
   if (!r.searched) add(c, $("div", "rg-stop", "Live web search was not available, so the research below is general knowledge, not a fresh search."));
-  if ((rs.patterns || []).length) { add(c, $("b", null, "What top ads do")); const u = $("ul", "rg-ul"); rs.patterns.forEach(p => add(u, $("li", null, (p.hook || "") + (p.format ? " [" + p.format + "]" : "") + (p.why ? " — " + p.why : "")))); add(c, u); }
-  if ((rs.examples || []).length) { add(c, $("b", null, "Examples found")); const u = $("ul", "rg-ul"); rs.examples.forEach(x => { const li = $("li", null, (x.advertiser || "") + ": " + (x.title || "") + (x.description ? " — " + x.description : "") + " "); if (x.url && /^https?:\/\//.test(x.url)) { const a = $("a", "rg-link", "source"); a.href = x.url; a.target = "_blank"; a.rel = "noopener noreferrer"; li.appendChild(a); } add(u, li); }); add(c, u); }
-  if ((r.sources || []).length) { add(c, $("div", "rg-lab", "Search sources")); const u = $("ul", "rg-ul"); r.sources.forEach(x => { const li = $("li"), a = $("a", "rg-link", x.title || x.url); a.href = x.url; a.target = "_blank"; a.rel = "noopener noreferrer"; add(li, a); add(u, li); }); add(c, u); }
+  if (rows(rs.patterns).length) { add(c, $("b", null, "What top ads do")); const u = $("ul", "rg-ul"); rows(rs.patterns).forEach(p => add(u, $("li", null, (p.hook || "") + (p.format ? " [" + p.format + "]" : "") + (p.why ? " — " + p.why : "")))); add(c, u); }
+  if (rows(rs.examples).length) { add(c, $("b", null, "Examples found")); const u = $("ul", "rg-ul"); rows(rs.examples).forEach(x => { const li = $("li", null, (x.advertiser || "") + ": " + (x.title || "") + (x.description ? " — " + x.description : "") + " "); if (x.url && /^https?:\/\//.test(x.url)) { const a = $("a", "rg-link", "source"); a.href = x.url; a.target = "_blank"; a.rel = "noopener noreferrer"; li.appendChild(a); } add(u, li); }); add(c, u); }
+  if (rows(r.sources).length) { add(c, $("div", "rg-lab", "Search sources")); const u = $("ul", "rg-ul"); rows(r.sources).forEach(x => { const li = $("li"), a = $("a", "rg-link", x.title || x.url); a.href = x.url; a.target = "_blank"; a.rel = "noopener noreferrer"; add(li, a); add(u, li); }); add(c, u); }
   if (s.hook) add(c, copyBox("Hook", s.hook));
-  if ((s.scenes || []).length) { const tb = $("table", "rg-table"), hr = $("tr"); ["Time", "Visual", "Voiceover", "On screen"].forEach(x => add(hr, $("th", null, x))); add(tb, hr); s.scenes.forEach(x => { const row = $("tr"); [x.time, x.visual, x.voiceover, x.onScreen].forEach(v => { const td = $("td", null, v || ""); td.style.whiteSpace = "normal"; td.style.minWidth = "120px"; add(row, td); }); add(tb, row); }); add(c, tb);
-    add(c, copyBox("Whole script", s.scenes.map(x => (x.time || "") + "\nVisual: " + (x.visual || "") + "\nVoiceover: " + (x.voiceover || "") + "\nOn screen: " + (x.onScreen || "")).join("\n\n") + (s.cta ? "\n\nCTA: " + s.cta : ""))); }
-  [["Title", s.title], ["Description", s.description], ["Primary text", s.primaryText], ["Hashtags", (s.hashtags || []).join(" ")]].forEach(([t, v]) => { if (v) add(c, copyBox(t, v)); });
-  if ((s.notes || []).length) { const u = $("ul", "rg-ul"); s.notes.forEach(x => add(u, $("li", null, x))); add(c, u); }
+  if (rows(s.scenes).length) { const tb = $("table", "rg-table"), hr = $("tr"); ["Time", "Visual", "Voiceover", "On screen"].forEach(x => add(hr, $("th", null, x))); add(tb, hr); rows(s.scenes).forEach(x => { const row = $("tr"); [x.time, x.visual, x.voiceover, x.onScreen].forEach(v => { const td = $("td", null, v || ""); td.style.whiteSpace = "normal"; td.style.minWidth = "120px"; add(row, td); }); add(tb, row); }); add(c, tb);
+    add(c, copyBox("Whole script", rows(s.scenes).map(x => (x.time || "") + "\nVisual: " + (x.visual || "") + "\nVoiceover: " + (x.voiceover || "") + "\nOn screen: " + (x.onScreen || "")).join("\n\n") + (s.cta ? "\n\nCTA: " + s.cta : ""))); }
+  [["Title", s.title], ["Description", s.description], ["Primary text", s.primaryText], ["Hashtags", phrases(s.hashtags).join(" ")]].forEach(([t, v]) => { if (v) add(c, copyBox(t, v)); });
+  if (phrases(s.notes).length) { const u = $("ul", "rg-ul"); phrases(s.notes).forEach(x => add(u, $("li", null, x))); add(c, u); }
   const b2 = $("div", "rg-btns");
   const draft={head:s.title||state.brief.title,prim:s.primaryText||s.description||s.hook,desc:s.description||"",topic:state.brief.name};
   add(b2,btn("Use in Run ads","pri",()=>useCopy(draft,"paid")),
@@ -341,6 +353,12 @@ async function selectProject(id,isNew=false){
     const r=isNew?{revision:0}:await api("GET","/api/rag/state?id="+id);
     project=id;revision=r.revision||0;
     const saved={...fresh(),...r.state,brief:{...fresh().brief,...r.state?.brief}};
+    saved.weeks=rows(r.state?.weeks ?? saved.plan?.weeks);
+    for(const key of ["phases","evals","actuals"])saved[key]=rows(saved[key]);
+    for(const key of ["picked","manual"])if(!isRecord(saved.brief[key]))saved.brief[key]={};
+    if(!isRecord(saved.done))saved.done={};
+    if(!isRecord(saved.scriptIn))saved.scriptIn=fresh().scriptIn;
+    if(!isRecord(saved.tracking))saved.tracking=null;
     if(!drafts.has(id))drafts.set(id,{});
     state=drafts.get(id);
     for(const k of Object.keys(state))delete state[k];
@@ -353,13 +371,16 @@ async function selectProject(id,isNew=false){
     state.tracking||={source:"meta",medium:"paid-social",content:"variant-a",destination:"website"};
     if(!projects.some(p=>p.id===id))projects.unshift({id,name:state.brief.name});
     sessionStorage.setItem(storeKey,project);
-    tab=state.tab in subviews?state.tab:"brief";
+    tab=Object.hasOwn(subviews,state.tab)?state.tab:"brief";
     view=subviews[tab].some(([v])=>v===state.view)?state.view:subviews[tab][0][0];
     ui.entry={week:1,channel:""};ui.open=new Set(["w1:open"]);focusLead="";
     err="";saving=r.state?"Saved":"New draft";loading=false;
     if(isNew||!r.state?.tag)save();
     render();
-  }catch(e){loading=false;ov.replaceChildren($("p","rg-stop",e.message),btn("Retry","",()=>selectProject(id,isNew)))}
+  }catch(e){
+    loading=false;
+    ov.replaceChildren($("p","rg-stop","We couldn't open this campaign. Check your connection and try again."),btn("Retry","",()=>selectProject(id,isNew)));
+  }
 }
 function go(next,sub,refill=false,lead=""){
   if(loading||!state)return;
@@ -545,6 +566,17 @@ function render(){
   const warning=$("div","rg-stop rg-error",err);warning.hidden=!err;warning.setAttribute("role","alert");
   add(w,steps,sub,warning);
   if(busy)add(w,$("p","rg-mut",busy));
+  try {
+    drawSection(w,x);
+  } catch (e) {
+    console.warn("Ficx could not display this campaign section",view,e.name);
+    add(w,add(card("This section couldn’t load","Your other campaign tools are still available. Try again or check the campaign brief."),
+      row(btn("Retry","",render),btn("Open brief","",()=>go("brief")),btn("Open setup guide","",()=>go("setup")))));
+  }
+  drawFooter(w);
+  ov.replaceChildren(w);
+}
+function drawSection(w,x){
   if(view==="brief"){
     const accounts=accountsCard();add(accounts,row(btn("Refresh connections","",refreshCtx),btn("Connect WhatsApp","",()=>go("setup","whatsapp")),btn("Check access","",()=>go("setup","test"))));
     add(w,accounts,briefCard());
@@ -567,17 +599,21 @@ function render(){
   else if(view==="live"){addPageStats(w,x);add(w,performancePanel(x))}
   else if(view==="score")add(w,weeklySummary(x),numbersCard(),evalCards(),phasesBlock());
   else add(w,embedded());
+}
+function drawFooter(w){
   const i=stages.findIndex(([k])=>k===tab);
   const footer=$("div","rg-footer");
   if(i)add(footer,btn("← "+stages[i-1][1],"",()=>go(stages[i-1][0])));
   if(stages[i+1])add(footer,btn("Next · "+stages[i+1][1]+" →","pri",()=>go(stages[i+1][0])));
   else add(footer,btn("Review this week →","pri",()=>go("track","score")));
-  add(w,footer);ov.replaceChildren(w);
+  add(w,footer);
 }
 async function refreshCtx(){
   try{
     const data=await api("GET","/api/rag/context");
-    ctx=data;
+    if(!Array.isArray(data?.accounts))throw Error("Refresh your connections and try again.");
+    ctx={...data,accounts:rows(data.accounts),adAccounts:rows(data.adAccounts)};
+    if(view==="plan"&&state&&!loading)render();
     if(view==="brief"&&state&&!loading){
       const old=ov.querySelector(".rg-wrap > .rg-card");
       if(old){
