@@ -79,6 +79,7 @@ func main() {
 	go s.outboundLoop()
 
 	mux := http.NewServeMux()
+	registerRunAds(mux, s) // Run Ads menu (added by the Run Ads update)
 	mux.Handle("/static/", http.FileServer(http.FS(assets)))
 	mux.HandleFunc("/favicon.ico", func(w http.ResponseWriter, r *http.Request) {
 		b, err := assets.ReadFile("static/favicon.ico")
