@@ -39,7 +39,7 @@ func (s *server) crmWhatsApp(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			break
 		}
-		if x := d.Data(); sv(x, "kind") == "whatsapp" {
+		if x := d.Data(); sv(x, "kind") == "whatsapp" && c.inCo(x) {
 			out = append(out, map[string]any{"id": d.Ref.ID, "name": sv(x, "name"), "display": sv(x, "display")})
 		}
 	}
@@ -64,8 +64,8 @@ func (s *server) crmWhatsAppConnect(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Enter the Phone number ID (digits only) and the access token from the Meta WhatsApp setup page.", 400)
 		return
 	}
-	if d, err := s.db.Collection("crm_pages").Doc(in.PhoneID).Get(c.ctx); err == nil && sv(d.Data(), "wid") != c.wid {
-		http.Error(w, "That number is already connected to another workspace.", 400)
+	if !c.canLinkPage(in.PhoneID) {
+		http.Error(w, "Check whether this number is already linked to another company or workspace.", 400)
 		return
 	}
 	var info struct {
@@ -78,7 +78,7 @@ func (s *server) crmWhatsAppConnect(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Meta did not accept that Phone number ID and token: "+trunc(strings.ReplaceAll(err.Error(), in.Token, "***"), 160), 400)
 		return
 	}
-	_, err := s.db.Collection("crm_pages").Doc(in.PhoneID).Set(c.ctx, map[string]any{"wid": c.wid, "ownerUid": c.uid, "kind": "whatsapp", "token": in.Token, "display": info.Display,
+	_, err := s.db.Collection("crm_pages").Doc(in.PhoneID).Set(c.ctx, map[string]any{"wid": c.wid, "ownerUid": c.uid, "kind": "whatsapp", "cid": c.cid, "token": in.Token, "display": info.Display,
 		"name": "WhatsApp " + firstNonEmptyStr(info.Display, info.Name)})
 	if err != nil {
 		http.Error(w, "Could not save.", 500)
@@ -101,7 +101,7 @@ func (s *server) crmWhatsAppRemove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ref := s.db.Collection("crm_pages").Doc(in.ID)
-	if d, err := ref.Get(c.ctx); err == nil && sv(d.Data(), "wid") == c.wid && sv(d.Data(), "kind") == "whatsapp" {
+	if d, err := ref.Get(c.ctx); err == nil && sv(d.Data(), "wid") == c.wid && c.inCo(d.Data()) && sv(d.Data(), "kind") == "whatsapp" {
 		ref.Delete(c.ctx)
 	}
 	jsonOut(w, map[string]bool{"ok": true})
@@ -163,9 +163,12 @@ func (s *server) waEvents(body []byte) {
 				if text == "" {
 					text = "[" + firstNonEmptyStr(m.Type, "message") + "]"
 				}
-				f := map[string]any{"name": clip(name, 120), "phone": "+" + m.From, "source": "wa_dm", "sourceRef": "wa_dm:" + m.From}
+				f := map[string]any{"name": clip(name, 120), "phone": "+" + m.From, "cid": sv(d.Data(), "cid"), "source": "wa_dm", "sourceRef": "wa_dm:" + m.From}
+				if label := campaignInMessage(text); label != "" {
+					f["campaign"] = label
+				}
 				lid := s.crmInboundID(ctx, wid, f, "WhatsApp: "+ctext(text, 500))
-				s.crmFlow(ctx, flowEvent{wid: wid, tok: tok, pageID: pid, wa: true, sender: m.From, name: name, text: text, mid: m.ID, leadID: lid})
+				s.crmFlow(ctx, flowEvent{company: sv(d.Data(), "cid"), wid: wid, tok: tok, pageID: pid, wa: true, sender: m.From, name: name, text: text, mid: m.ID, leadID: lid})
 			}
 		}
 	}

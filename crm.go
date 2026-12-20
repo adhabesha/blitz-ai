@@ -53,7 +53,7 @@ type entSpec struct {
 var crmEnt = map[string]entSpec{
 	"leads": {module: "leads", ownerKey: "ownerUid", f: map[string]fspec{
 		"name": {'s', 120}, "email": {'s', 160}, "phone": {'s', 40}, "company": {'s', 120}, "title": {'s', 80}, "source": {'s', 40}, "sourceRef": {'s', 160},
-		"status": {'s', 20}, "value": {'n', 0}, "notes": {'s', 3000}, "tags": {'a', 20}, "ownerUid": {'s', 64}, "campaign": {'s', 160}, "adName": {'s', 160}, "formName": {'s', 160}, "country": {'s', 60}, "city": {'s', 80}}, enums: map[string][]string{"status": crmLeadStatus}},
+		"status": {'s', 20}, "value": {'n', 0}, "notes": {'s', 3000}, "tags": {'a', 20}, "ownerUid": {'s', 64}, "campaign": {'s', 160}, "campaignId": {'s', 40}, "utmSource": {'s', 80}, "utmMedium": {'s', 80}, "adName": {'s', 160}, "formName": {'s', 160}, "country": {'s', 60}, "city": {'s', 80}}, enums: map[string][]string{"status": crmLeadStatus}},
 	"deals": {module: "deals", ownerKey: "ownerUid", f: map[string]fspec{
 		"title": {'s', 160}, "stage": {'s', 20}, "value": {'n', 0}, "contactId": {'s', 64}, "contactName": {'s', 120}, "companyId": {'s', 64}, "companyName": {'s', 120}, "leadId": {'s', 64},
 		"ownerUid": {'s', 64}, "source": {'s', 40}, "expectedClose": {'t', 10}, "lostReason": {'s', 200}, "notes": {'s', 3000}}, enums: map[string][]string{"stage": crmDealStage}},
@@ -840,6 +840,18 @@ func normPhone(p string) string {
 	return b.String()
 }
 
+// Match contacts within the brand receiving this submission, even in a shared CRM.
+func matchingContact(ctx context.Context, col *firestore.CollectionRef, field, value, company string) (*firestore.DocumentSnapshot, error) {
+	it := col.Where(field, "==", value).Documents(ctx)
+	defer it.Stop()
+	for {
+		d, err := it.Next()
+		if err != nil || sv(d.Data(), "cid") == company {
+			return d, err
+		}
+	}
+}
+
 // crmAddLead inserts a lead unless the same email, phone or source reference already exists in the workspace.
 // It returns the lead id and whether it was a duplicate (in which case a note is added to the existing lead).
 func (s *server) crmAddLead(ctx context.Context, wid string, f map[string]any, by, note string) (string, bool, error) {
@@ -847,9 +859,10 @@ func (s *server) crmAddLead(ctx context.Context, wid string, f map[string]any, b
 	for _, k := range []string{"email", "sourceRef"} {
 		if v := strings.ToLower(sv(f, k)); v != "" {
 			f[k] = v
-			it := col.Where(k, "==", v).Limit(1).Documents(ctx)
-			d, err := it.Next()
-			it.Stop()
+			d, err := matchingContact(ctx, col, k, v, sv(f, "cid"))
+			if err != nil && err != iterator.Done {
+				return "", false, err
+			}
 			if err == nil {
 				if note != "" {
 					s.crmLog(ctx, wid, "leads", d.Ref.ID, sv(d.Data(), "name"), "note", "Contacted us again: "+note, by, sv(d.Data(), "ownerUid"))
@@ -859,9 +872,10 @@ func (s *server) crmAddLead(ctx context.Context, wid string, f map[string]any, b
 		}
 	}
 	if p := normPhone(sv(f, "phone")); p != "" {
-		it := col.Where("phoneKey", "==", p).Limit(1).Documents(ctx)
-		d, err := it.Next()
-		it.Stop()
+		d, err := matchingContact(ctx, col, "phoneKey", p, sv(f, "cid"))
+		if err != nil && err != iterator.Done {
+			return "", false, err
+		}
 		if err == nil {
 			return d.Ref.ID, true, nil
 		}

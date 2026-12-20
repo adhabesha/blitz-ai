@@ -32,6 +32,7 @@ func registerRunAdsGen(mux *http.ServeMux, s *server) {
 	})
 	mux.HandleFunc("/api/rag/context", s.rgContext)
 	mux.HandleFunc("/api/rag/state", s.rgState)
+	mux.HandleFunc("/api/rag/performance", s.rgPerformance)
 	mux.HandleFunc("/api/rag/plan", s.rgPlan)
 	mux.HandleFunc("/api/rag/script", s.rgScript)
 }
@@ -103,6 +104,7 @@ type rgActual struct {
 	Qualified    float64 `json:"qualified"`
 	Outcomes     float64 `json:"outcomes"`
 	SheetResults float64 `json:"sheetResults"`
+	Compared     bool    `json:"compared"`
 }
 
 type rgFinding struct {
@@ -120,16 +122,20 @@ func rgCTRFloor(ch string) float64 {
 	case "meta", "facebook", "instagram":
 		return 0.8
 	}
-	return 0.5 // Blitz default: the guide gives no floor for other channels
+	return 0.5 // Ficx default: the guide gives no floor for other channels
 }
 
-// rgRules applies the stop / scale rules of the Topform Ads guide (Part 13) to the numbers the user typed.
+// rgRules applies the stop / scale rules of the campaign guide (Part 13) to the numbers the user typed.
 // budget is the monthly budget, target the wanted cost per result (0 = not set yet).
 func rgRules(list []rgActual, budget, target float64) []rgFinding {
 	var out []rgFinding
 	for _, a := range list {
 		f := func(level, rule, action string) {
 			out = append(out, rgFinding{Channel: a.Channel, Week: a.Week, Level: level, Rule: rule, Action: action})
+		}
+		if (a.Compared || a.SheetResults > 0) && math.Abs(a.SheetResults-a.Results) > 0.2*a.Results {
+			f("pause", "Lead counts differ by more than 20%.", "Check dates, campaign labels, duplicate leads and missing events before changing spend.")
+			continue
 		}
 		if a.Spend <= 0 {
 			f("warn", "No spend recorded.", "Check the payment method, whether the ad is still In review, whether the audience is too narrow, and whether the budget is under the platform minimum.")
@@ -159,14 +165,11 @@ func rgRules(list []rgActual, budget, target float64) []rgFinding {
 			stopped = true
 			f("stop", fmt.Sprintf("Cost per result %.2f is more than double the target %.2f.", cpl, target), "Pause it and replace the weakest ad before spending more.")
 		}
-		if !stopped && target > 0 && a.Results > 0 && cpl <= target {
+		if !stopped && a.Days >= 3 && (a.Results < 10 || a.Qualified/a.Results >= 0.25) && target > 0 && a.Results > 0 && cpl <= target {
 			f("scale", fmt.Sprintf("Cost per result %.2f is at or below the target %.2f.", cpl, target), "Raise the daily budget of this ad set by 20%, no more, and no more often than every 3 days.")
 		}
 		if a.Results >= 10 && a.Qualified/a.Results < 0.25 {
 			f("change", fmt.Sprintf("Only %.0f of %.0f results were qualified (under 1 in 4).", a.Qualified, a.Results), "Change the audience and name the right customer in the ad. Do not change the budget.")
-		}
-		if a.SheetResults > 0 && a.Results > 0 && math.Abs(a.SheetResults-a.Results)/a.Results > 0.20 {
-			f("pause", "Your own sheet and the ad platform disagree by more than 20%.", "Pause everything and find out why first (tracking, duplicate leads or missing leads).")
 		}
 	}
 	if target <= 0 && len(list) > 0 {
@@ -326,6 +329,7 @@ func (s *server) rgAccounts(ctx context.Context, uid string) rgContextOut {
 	out := rgContextOut{Accounts: []rgAcct{}, AdAccts: []rgAdAcct{}}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
+	var reads []func()
 	metaTok := ""
 	for _, id := range []string{"facebook", "instagram", "tiktok"} {
 		p := provOf(id)
@@ -344,7 +348,7 @@ func (s *server) rgAccounts(ctx context.Context, uid string) rgContextOut {
 			out.Accounts = append(out.Accounts, a)
 			continue
 		}
-		a.Connected, a.Status, a.Detail = true, "ok", "Connected. Blitz reuses this connection; you do not need to connect again."
+		a.Connected, a.Status, a.Detail = true, "ok", "Connected. Ficx reuses this connection; you do not need to connect again."
 		if (id == "facebook" || id == "instagram") && metaTok == "" {
 			metaTok = t.Access
 		}
@@ -352,7 +356,8 @@ func (s *server) rgAccounts(ctx context.Context, uid string) rgContextOut {
 		out.Accounts = append(out.Accounts, a)
 		if id == "facebook" || id == "instagram" {
 			wg.Add(1)
-			go func(i int, id, tok string) {
+			reads = append(reads, func() {
+				tok := t.Access
 				defer wg.Done()
 				var sn *socialSnap
 				var e error
@@ -369,7 +374,7 @@ func (s *server) rgAccounts(ctx context.Context, uid string) rgContextOut {
 					return
 				}
 				rgSummarize(&out.Accounts[i], sn)
-			}(i, id, t.Access)
+			})
 		}
 	}
 	g := rgAcct{ID: "google", Name: "Google (YouTube, Analytics, Search Console)", Configured: s.googleConfigured(), Status: "off"}
@@ -378,9 +383,12 @@ func (s *server) rgAccounts(ctx context.Context, uid string) rgContextOut {
 	} else if _, err := s.accessToken(ctx, uid); err != nil {
 		g.Detail = "Not connected, or the connection expired."
 	} else {
-		g.Connected, g.Status, g.Detail = true, "ok", "Connected. Blitz reuses this connection."
+		g.Connected, g.Status, g.Detail = true, "ok", "Connected. Ficx reuses this connection."
 	}
 	out.Accounts = append(out.Accounts, g)
+	for _, read := range reads {
+		go read()
+	}
 	wg.Wait()
 	if metaTok != "" {
 		var al struct {
@@ -388,7 +396,7 @@ func (s *server) rgAccounts(ctx context.Context, uid string) rgContextOut {
 		}
 		q := url.Values{"fields": {"id,name,account_status,currency"}, "limit": {"25"}, "access_token": {metaTok}}
 		if e := getJSON(ctx, "https://graph.facebook.com/v21.0/me/adaccounts?"+q.Encode(), &al); e != nil {
-			out.AdNote = "Blitz cannot read your Meta ad accounts with the current permission (ads_read). The plan still works."
+			out.AdNote = "Ficx cannot read your Meta ad accounts with the current permission (ads_read). The plan still works."
 		} else {
 			out.AdAccts = al.Data
 		}
@@ -406,43 +414,6 @@ func (s *server) rgContext(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(s.rgAccounts(ctx, uid))
-}
-
-// ---------- saved progress ----------
-
-func (s *server) rgState(w http.ResponseWriter, r *http.Request) {
-	uid, err := s.uid(r)
-	if err != nil {
-		http.Error(w, "unauthorized", 401)
-		return
-	}
-	ref := s.db.Collection("users").Doc(uid).Collection("runadsgen").Doc("state")
-	w.Header().Set("Content-Type", "application/json")
-	switch r.Method {
-	case http.MethodGet:
-		st := "null"
-		if doc, e := ref.Get(r.Context()); e == nil {
-			if v, ok := doc.Data()["state"].(string); ok && json.Valid([]byte(v)) {
-				st = v
-			}
-		}
-		fmt.Fprintf(w, `{"state":%s}`, st)
-	case http.MethodPost:
-		var in struct {
-			State json.RawMessage `json:"state"`
-		}
-		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 900<<10)).Decode(&in) != nil || !json.Valid(in.State) {
-			http.Error(w, "bad request", 400)
-			return
-		}
-		if _, e := ref.Set(r.Context(), map[string]any{"state": string(in.State), "updatedAt": time.Now()}); e != nil {
-			http.Error(w, "db error", 500)
-			return
-		}
-		w.Write([]byte(`{"ok":true}`))
-	default:
-		http.Error(w, "method not allowed", 405)
-	}
 }
 
 // ---------- the plan: analyse, evaluate, 90 days ----------
@@ -471,7 +442,7 @@ type rgPlanIn struct {
 	Week    int             `json:"week"`
 }
 
-const rgGuide = `Method (from the Topform Ads step-by-step guide, generalised to any business):
+const rgGuide = `Method (from the campaign step-by-step guide, generalised to any business):
 1. Accounts and access first (business portfolio, ad account with the right currency and time zone, payment method, Page and Instagram linked).
 2. A landing page with a short form and a SEPARATE thank-you page; the thank-you page is how every tool counts a result.
 3. Tracking through a tag manager: analytics tag, the ad platform pixel or insight tag, a result event fired on the thank-you page, tested before spending.
@@ -577,7 +548,7 @@ Rules: exactly 4 weeks, 4 to 7 steps each. Use only the channels listed in the b
 		fs := rgRules(in.Actuals, spend, b.Target)
 		fb, _ := json.Marshal(fs)
 		ab, _ := json.Marshal(in.Actuals)
-		prompt = head + "\n\nCURRENT PLAN (JSON)\n" + rgClip(string(in.Plan), 9000) + "\n\nNUMBERS THE OWNER ENTERED\n" + rgClip(string(ab), 4000) + "\n\nRULE ENGINE FINDINGS (these are facts computed by Blitz; do not contradict them)\n" + string(fb) + fmt.Sprintf(`
+		prompt = head + "\n\nCURRENT PLAN (JSON)\n" + rgClip(string(in.Plan), 9000) + "\n\nNUMBERS THE OWNER ENTERED\n" + rgClip(string(ab), 4000) + "\n\nRULE ENGINE FINDINGS (these are facts computed by Ficx; do not contradict them)\n" + string(fb) + fmt.Sprintf(`
 
 TASK: evaluate the results so far and decide the next step for week %d. Explain what the numbers mean in plain words and what to do next.
 Return ONLY JSON:

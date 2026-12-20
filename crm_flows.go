@@ -238,7 +238,7 @@ func publicReply(ctx context.Context, tok string, ig bool, commentID, text strin
 // ---------------------------------------------------------------- engine
 
 type flowEvent struct {
-	wid, tok, pageID, sender, name, text, commentID, postID, mid, leadID string
+	company, wid, tok, pageID, sender, name, text, commentID, postID, mid, leadID string
 	ig, wa                                                          bool
 }
 
@@ -292,6 +292,9 @@ func (s *server) crmFlow(ctx context.Context, e flowEvent) {
 		chn = "whatsapp"
 	}
 	cid := chn + ":" + e.sender
+	if e.company != "" {
+		cid = e.company + ":" + e.pageID + ":" + cid
+	}
 	ref := s.crmWS(e.wid).Collection("convos").Doc(cid)
 	cv := map[string]any{}
 	existed := false
@@ -304,6 +307,7 @@ func (s *server) crmFlow(ctx context.Context, e flowEvent) {
 	if e.commentID != "" && sv(cv, "lastCid") == e.commentID {
 		return
 	}
+	cv["cid"] = e.company
 	cv["wid"], cv["channel"], cv["pageId"], cv["senderId"], cv["updatedAt"] = e.wid, chn, e.pageID, e.sender, time.Now()
 	if e.name != "" {
 		cv["name"] = e.name
@@ -493,6 +497,9 @@ func (s *server) crmChats(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		x := d.Data()
+		if !c.inCo(x) {
+			continue
+		}
 		x["id"] = d.Ref.ID
 		delete(x, "lastMid")
 		delete(x, "lastCid")
@@ -522,8 +529,12 @@ func (s *server) crmChatSend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cv := d.Data()
-	_, tok, err := s.crmPageToken(c.ctx, sv(cv, "pageId"))
-	if err != nil || tok == "" {
+	if !c.inCo(cv) {
+		c.deny(w, "reply to this conversation")
+		return
+	}
+	wid, tok, err := s.crmPageToken(c.ctx, sv(cv, "pageId"))
+	if err != nil || wid != c.wid || tok == "" {
 		http.Error(w, "Could not reach the connected page. Reconnect it under Lead sources.", 502)
 		return
 	}
@@ -551,6 +562,11 @@ func (s *server) crmChatResume(w http.ResponseWriter, r *http.Request) {
 		c.deny(w, "change conversations")
 		return
 	}
-	s.crmWS(c.wid).Collection("convos").Doc(in["id"]).Update(c.ctx, []firestore.Update{{Path: "status", Value: "done"}})
+	ref := s.crmWS(c.wid).Collection("convos").Doc(in["id"])
+	if d, err := ref.Get(c.ctx); err != nil || !c.inCo(d.Data()) {
+		c.deny(w, "change this conversation")
+		return
+	}
+	ref.Update(c.ctx, []firestore.Update{{Path: "status", Value: "done"}})
 	jsonOut(w, map[string]bool{"ok": true})
 }

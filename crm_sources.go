@@ -191,6 +191,7 @@ func (s *server) crmHook(w http.ResponseWriter, r *http.Request) {
 	f := map[string]any{
 		"name": clip(str("name", "full_name", "fullName"), 120), "email": clip(str("email"), 160), "phone": clip(str("phone", "phone_number", "tel"), 40),
 		"company": clip(str("company", "company_name"), 120), "notes": ctext(str("message", "notes", "comment"), 3000), "source": "web_form",
+		"utmSource": clip(str("utm_source"), 80), "utmMedium": clip(str("utm_medium"), 80), "adName": clip(str("utm_content"), 160),
 		"campaign": clip(str("utm_campaign", "campaign"), 160), "formName": clip(firstNonEmptyStr(str("form", "page"), r.Header.Get("Referer")), 160),
 	}
 	if s := clip(str("source"), 40); s != "" {
@@ -210,7 +211,11 @@ func (s *server) crmHook(w http.ResponseWriter, r *http.Request) {
 	if cid := r.URL.Query().Get("c"); reCID.MatchString(cid) {
 		f["cid"] = cid
 	}
-	s.crmInbound(r.Context(), parts[0], f, sv(f, "notes"))
+	f["ownerUid"] = s.crmPickOwner(r.Context(), parts[0])
+	if _, _, err := s.crmAddLead(r.Context(), parts[0], f, "", sv(f, "notes")); err != nil {
+		http.Error(w, "Could not save your message. Please try again.", 503)
+		return
+	}
 	jsonOut(w, map[string]bool{"ok": true})
 }
 
@@ -230,9 +235,12 @@ func (s *server) crmPublicForm(w http.ResponseWriter, r *http.Request) {
 <style>body{font-family:Inter,system-ui,sans-serif;background:#f2f8f8;margin:0;padding:24px;color:#0e1834}form{max-width:460px;margin:0 auto;background:#fff;border-radius:18px;padding:26px;box-shadow:0 12px 34px rgba(14,24,52,.1);display:grid;gap:12px}h1{margin:0 0 4px;font-size:22px}label{font-size:13px;color:#4f5f80;display:grid;gap:5px}input,textarea{font:inherit;padding:10px 12px;border:1px solid #d6deef;border-radius:10px}button{background:#da602c;color:#fff;border:0;border-radius:12px;padding:12px;font:inherit;font-weight:600;cursor:pointer}.m{font-size:14px}.hp{position:absolute;left:-9999px}</style></head><body>
 <form id="f"><h1>Contact %[1]s</h1><label>Your name<input name="name" required maxlength="120"></label><label>Email<input name="email" type="email" maxlength="160"></label><label>Phone<input name="phone" maxlength="40"></label><label>Company (optional)<input name="company" maxlength="120"></label><label>How can we help?<textarea name="message" rows="4" maxlength="2000"></textarea></label>
 <input class="hp" name="hp" tabindex="-1" autocomplete="off"><button>Send</button><div class="m" id="m"></div></form>
-<script>document.getElementById("f").onsubmit=async e=>{e.preventDefault();const m=document.getElementById("m"),d=Object.fromEntries(new FormData(e.target));d.source="web_form";d.form=location.href;
+<script>document.getElementById("f").onsubmit=async e=>{e.preventDefault();const m=document.getElementById("m"),d=Object.fromEntries(new FormData(e.target));d.source="web_form";d.form="Ficx hosted form";
+const q=new URLSearchParams(location.search);
+for(const k of ["utm_source","utm_medium","utm_campaign","utm_content"])d[k]=q.get(k)||"";
+const company=q.get("c");
 if(!d.email&&!d.phone){m.textContent="Please enter an email or a phone number.";return}
-try{const r=await fetch("/api/crm/hook/%[2]s/%[3]s",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(d)});if(!r.ok)throw new Error(await r.text());e.target.innerHTML="<h1>Thank you!</h1><p>We received your message and will contact you soon.</p>"}catch(x){m.textContent=x.message||"Something went wrong."}}</script></body></html>`,
+try{const r=await fetch("/api/crm/hook/%[2]s/%[3]s"+(company?"?c="+encodeURIComponent(company):""),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(d)});if(!r.ok)throw new Error(await r.text());e.target.innerHTML="<h1>Thank you!</h1><p>We received your message and will contact you soon.</p>"}catch(x){m.textContent=x.message||"Something went wrong."}}</script></body></html>`,
 		html.EscapeString(sv(wd.Data(), "name")), parts[0], parts[1])
 }
 
@@ -265,6 +273,9 @@ func (s *server) crmIntegrations(w http.ResponseWriter, r *http.Request) {
 		hook += "?c=" + c.cid
 	}
 	form := base + "/crm/form/" + c.wid + "/" + secret
+	if c.cid != "" {
+		form += "?c=" + c.cid
+	}
 	pages := []map[string]any{}
 	it := s.db.Collection("crm_pages").Where("wid", "==", c.wid).Documents(c.ctx)
 	for {
@@ -273,6 +284,9 @@ func (s *server) crmIntegrations(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		x := d.Data()
+		if !c.inCo(x) || sv(x, "kind") == "whatsapp" {
+			continue
+		}
 		pages = append(pages, map[string]any{"id": d.Ref.ID, "name": x["name"], "kind": x["kind"], "lastSync": x["lastSync"]})
 	}
 	it.Stop()
@@ -335,7 +349,12 @@ func (s *server) crmMetaConnect(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
 	defer cancel()
-	pages, err := s.fbUserPages(ctx, c.uid)
+	accountUID, err := s.uid(r)
+	if err != nil {
+		c.deny(w, "use company accounts")
+		return
+	}
+	pages, err := s.fbUserPages(ctx, accountUID)
 	if err != nil {
 		http.Error(w, "Could not read your Facebook Pages: "+trunc(err.Error(), 160)+" Connect Facebook first under Connected social.", 400)
 		return
@@ -345,10 +364,16 @@ func (s *server) crmMetaConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var warn []string
+	connected := 0
 	for _, p := range pages {
-		s.db.Collection("crm_pages").Doc(p.ID).Set(ctx, map[string]any{"wid": c.wid, "ownerUid": c.uid, "name": p.Name, "kind": "facebook"})
+		if !c.canLinkPage(p.ID) || (p.IG != nil && p.IG.ID != "" && !c.canLinkPage(p.IG.ID)) {
+			warn = append(warn, p.Name+": check the existing workspace or company connection.")
+			continue
+		}
+		connected++
+		s.db.Collection("crm_pages").Doc(p.ID).Set(ctx, map[string]any{"wid": c.wid, "ownerUid": accountUID, "cid": c.cid, "name": p.Name, "kind": "facebook"})
 		if p.IG != nil && p.IG.ID != "" {
-			s.db.Collection("crm_pages").Doc(p.IG.ID).Set(ctx, map[string]any{"wid": c.wid, "ownerUid": c.uid, "name": p.Name + " (Instagram)", "kind": "instagram", "pageId": p.ID})
+			s.db.Collection("crm_pages").Doc(p.IG.ID).Set(ctx, map[string]any{"wid": c.wid, "ownerUid": accountUID, "cid": c.cid, "name": p.Name + " (Instagram)", "kind": "instagram", "pageId": p.ID})
 		}
 		var out struct {
 			Success bool `json:"success"`
@@ -365,8 +390,10 @@ func (s *server) crmMetaConnect(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	s.crmWS(c.wid).Set(ctx, map[string]any{"metaOwner": c.uid}, firestoreMerge())
-	jsonOut(w, map[string]any{"pages": len(pages), "warnings": warn})
+	if c.cid == "" && connected > 0 {
+		s.crmWS(c.wid).Set(ctx, map[string]any{"metaOwner": accountUID}, firestoreMerge())
+	}
+	jsonOut(w, map[string]any{"pages": connected, "warnings": warn})
 }
 
 func fieldVal(fd []struct {
@@ -388,6 +415,7 @@ type metaLead struct {
 	CreatedTime  string `json:"created_time"`
 	AdName       string `json:"ad_name"`
 	CampaignName string `json:"campaign_name"`
+	CampaignID   string `json:"campaign_id"`
 	FormID       string `json:"form_id"`
 	FieldData    []struct {
 		Name   string   `json:"name"`
@@ -434,15 +462,15 @@ func (s *server) crmMetaSync(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 70*time.Second)
 	defer cancel()
 	it := s.db.Collection("crm_pages").Where("wid", "==", c.wid).Documents(ctx)
-	type pg struct{ id, name string }
+	type pg struct{ id, name, cid string }
 	var pages []pg
 	for {
 		d, err := it.Next()
 		if err != nil {
 			break
 		}
-		if sv(d.Data(), "kind") == "facebook" {
-			pages = append(pages, pg{d.Ref.ID, sv(d.Data(), "name")})
+		if sv(d.Data(), "kind") == "facebook" && c.inCo(d.Data()) {
+			pages = append(pages, pg{d.Ref.ID, sv(d.Data(), "name"), sv(d.Data(), "cid")})
 		}
 	}
 	it.Stop()
@@ -472,13 +500,13 @@ func (s *server) crmMetaSync(w http.ResponseWriter, r *http.Request) {
 			var ls struct {
 				Data []metaLead `json:"data"`
 			}
-			if err := getJSON(ctx, "https://graph.facebook.com/v21.0/"+fm.ID+"/leads?"+url.Values{"fields": {"id,created_time,field_data,ad_name,campaign_name,form_id"}, "limit": {"100"}, "access_token": {tok}}.Encode(), &ls); err != nil {
+			if err := getJSON(ctx, "https://graph.facebook.com/v21.0/"+fm.ID+"/leads?"+url.Values{"fields": {"id,created_time,field_data,ad_name,campaign_name,campaign_id,form_id"}, "limit": {"100"}, "access_token": {tok}}.Encode(), &ls); err != nil {
 				warn = append(warn, fm.Name+": "+trunc(err.Error(), 120))
 				continue
 			}
 			for _, l := range ls.Data {
 				seen++
-				_, dup, err := s.crmAddLeadMeta(ctx, c.wid, l, fm.Name)
+				_, dup, err := s.crmAddLeadMeta(ctx, c.wid, l, fm.Name, p.cid)
 				if err == nil && !dup {
 					added++
 				}
@@ -489,12 +517,12 @@ func (s *server) crmMetaSync(w http.ResponseWriter, r *http.Request) {
 	jsonOut(w, map[string]any{"added": added, "checked": seen, "warnings": warn})
 }
 
-func (s *server) crmAddLeadMeta(ctx context.Context, wid string, l metaLead, form string) (string, bool, error) {
+func (s *server) crmAddLeadMeta(ctx context.Context, wid string, l metaLead, form, cid string) (string, bool, error) {
 	fd := l.FieldData
 	name := firstNonEmptyStr(fieldVal(fd, "full_name", "name"), strings.TrimSpace(fieldVal(fd, "first_name")+" "+fieldVal(fd, "last_name")))
 	f := map[string]any{
 		"name": clip(name, 120), "email": clip(fieldVal(fd, "email"), 160), "phone": clip(fieldVal(fd, "phone_number", "phone"), 40), "company": clip(fieldVal(fd, "company_name", "company"), 120),
-		"city": clip(fieldVal(fd, "city"), 80), "source": "meta_lead_ad", "sourceRef": "meta:" + l.ID, "campaign": clip(l.CampaignName, 160), "adName": clip(l.AdName, 160), "formName": clip(form, 160),
+		"city": clip(fieldVal(fd, "city"), 80), "cid": cid, "campaignId": l.CampaignID, "source": "meta_lead_ad", "sourceRef": "meta:" + l.ID, "campaign": clip(l.CampaignName, 160), "adName": clip(l.AdName, 160), "formName": clip(form, 160),
 	}
 	if sv(f, "name") == "" {
 		f["name"] = firstNonEmptyStr(sv(f, "email"), sv(f, "phone"), "Meta lead")
@@ -573,6 +601,11 @@ func (s *server) crmMetaEvents(body []byte) {
 			s.hookLog(ctx, wid, ev.Object+" event", "Received for ID "+en.ID+" but "+why)
 			continue
 		}
+		page, e := s.db.Collection("crm_pages").Doc(en.ID).Get(ctx)
+		if e != nil || sv(page.Data(), "wid") != wid {
+			continue
+		}
+		company := sv(page.Data(), "cid")
 		s.hookLog(ctx, wid, ev.Object+" event", fmt.Sprintf("Received: %d change(s), %d message(s)", len(en.Changes), len(en.Messaging)))
 		for _, ch := range en.Changes {
 			switch ch.Field {
@@ -583,8 +616,8 @@ func (s *server) crmMetaEvents(body []byte) {
 				}
 				json.Unmarshal(ch.Value, &v)
 				var l metaLead
-				if v.LeadgenID != "" && getJSON(ctx, "https://graph.facebook.com/v21.0/"+v.LeadgenID+"?"+url.Values{"fields": {"id,created_time,field_data,ad_name,campaign_name,form_id"}, "access_token": {tok}}.Encode(), &l) == nil {
-					s.crmAddLeadMeta(ctx, wid, l, "")
+				if v.LeadgenID != "" && getJSON(ctx, "https://graph.facebook.com/v21.0/"+v.LeadgenID+"?"+url.Values{"fields": {"id,created_time,field_data,ad_name,campaign_name,campaign_id,form_id"}, "access_token": {tok}}.Encode(), &l) == nil {
+					s.crmAddLeadMeta(ctx, wid, l, "", company)
 				}
 			case "feed", "comments":
 				var v struct {
@@ -609,10 +642,10 @@ func (s *server) crmMetaEvents(body []byte) {
 					continue
 				}
 				kind := ifs(ig, "ig_comment", "fb_comment")
-				f := map[string]any{"name": clip(firstNonEmptyStr(v.From.Name, v.From.Username, "Commenter"), 120), "source": kind, "sourceRef": kind + ":" + v.From.ID}
+				f := map[string]any{"name": clip(firstNonEmptyStr(v.From.Name, v.From.Username, "Commenter"), 120), "cid": company, "source": kind, "sourceRef": kind + ":" + v.From.ID}
 				ctxt := firstNonEmptyStr(v.Message, v.Text)
 				lid := s.crmInboundID(ctx, wid, f, "Comment: "+ctext(ctxt, 500))
-				s.crmFlow(ctx, flowEvent{wid: wid, tok: tok, pageID: en.ID, ig: ig, sender: v.From.ID, name: firstNonEmptyStr(v.From.Name, v.From.Username), text: ctxt,
+				s.crmFlow(ctx, flowEvent{company: company, wid: wid, tok: tok, pageID: en.ID, ig: ig, sender: v.From.ID, name: firstNonEmptyStr(v.From.Name, v.From.Username), text: ctxt,
 					commentID: firstNonEmptyStr(v.CommentID, ifs(ig, v.ID, "")), postID: firstNonEmptyStr(v.PostID, v.Media.ID), leadID: lid})
 			}
 		}
@@ -629,9 +662,9 @@ func (s *server) crmMetaEvents(body []byte) {
 			if getJSON(ctx, "https://graph.facebook.com/v21.0/"+m.Sender.ID+"?"+url.Values{"fields": {ifs(ig, "username", "name")}, "access_token": {tok}}.Encode(), &p) == nil {
 				name = firstNonEmptyStr(p.Name, p.Username, name)
 			}
-			f := map[string]any{"name": clip(name, 120), "source": kind, "sourceRef": kind + ":" + m.Sender.ID}
+			f := map[string]any{"name": clip(name, 120), "cid": company, "source": kind, "sourceRef": kind + ":" + m.Sender.ID}
 			lid := s.crmInboundID(ctx, wid, f, "Message: "+ctext(m.Message.Text, 500))
-			s.crmFlow(ctx, flowEvent{wid: wid, tok: tok, pageID: en.ID, ig: ig, sender: m.Sender.ID, name: name, text: m.Message.Text, mid: m.Message.Mid, leadID: lid})
+			s.crmFlow(ctx, flowEvent{company: company, wid: wid, tok: tok, pageID: en.ID, ig: ig, sender: m.Sender.ID, name: name, text: m.Message.Text, mid: m.Message.Mid, leadID: lid})
 		}
 	}
 }
