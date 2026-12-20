@@ -103,6 +103,7 @@ type rgActual struct {
 	Results      float64 `json:"results"`
 	Qualified    float64 `json:"qualified"`
 	Outcomes     float64 `json:"outcomes"`
+	Metric       string  `json:"metric,omitempty"`
 	SheetResults float64 `json:"sheetResults"`
 	Compared     bool    `json:"compared"`
 }
@@ -165,10 +166,10 @@ func rgRules(list []rgActual, budget, target float64) []rgFinding {
 			stopped = true
 			f("stop", fmt.Sprintf("Cost per result %.2f is more than double the target %.2f.", cpl, target), "Pause it and replace the weakest ad before spending more.")
 		}
-		if !stopped && a.Days >= 3 && (a.Results < 10 || a.Qualified/a.Results >= 0.25) && target > 0 && a.Results > 0 && cpl <= target {
+		if !stopped && a.Days >= 3 && (a.Metric != "" && a.Metric != "leads" || a.Results < 10 || a.Qualified/a.Results >= 0.25) && target > 0 && a.Results > 0 && cpl <= target {
 			f("scale", fmt.Sprintf("Cost per result %.2f is at or below the target %.2f.", cpl, target), "Raise the daily budget of this ad set by 20%, no more, and no more often than every 3 days.")
 		}
-		if a.Results >= 10 && a.Qualified/a.Results < 0.25 {
+		if (a.Metric == "" || a.Metric == "leads") && a.Results >= 10 && a.Qualified/a.Results < 0.25 {
 			f("change", fmt.Sprintf("Only %.0f of %.0f results were qualified (under 1 in 4).", a.Qualified, a.Results), "Change the audience and name the right customer in the ad. Do not change the budget.")
 		}
 	}
@@ -444,13 +445,13 @@ type rgPlanIn struct {
 
 const rgGuide = `Method (from the campaign step-by-step guide, generalised to any business):
 1. Accounts and access first (business portfolio, ad account with the right currency and time zone, payment method, Page and Instagram linked).
-2. A landing page with a short form and a SEPARATE thank-you page; the thank-you page is how every tool counts a result.
-3. Tracking through a tag manager: analytics tag, the ad platform pixel or insight tag, a result event fired on the thank-you page, tested before spending.
+2. Follow the chosen destination. For a website, use a short form and a separate thank-you page. For WhatsApp, connect the number in Ficx Lead sources and test a tagged conversation in Chats. For a Ficx hosted form, test the CRM record.
+3. For websites only, track through a tag manager: analytics tag, the ad platform pixel or insight tag, a result event fired on the thank-you page, tested before spending.
 4. UTM labels on every link (source, medium, campaign, content) in lowercase.
-5. A lead sheet (date, name, contact, source, campaign, content, first reply time, qualified Y/N, outcome) and a weekly scorecard (spend, impressions, clicks, CTR, CPC, results, cost per result, qualified, outcomes, cost per outcome).
+5. Use Ficx CRM and the campaign review to track leads (date, name, contact, source, campaign, content, first reply time, qualified Y/N, outcome) and a weekly scorecard (spend, impressions, clicks, CTR, CPC, results, cost per result, qualified, outcomes, cost per outcome).
 6. Three ad messages to test (a video or reel, a carousel or checklist, and an angle such as a deadline, penalty, benefit or proof). Change one thing at a time.
 7. Launch per channel with the objective that matches the goal; campaigns start PAUSED until the owner activates them; start with the smallest sensible daily budget.
-8. Routine: reply to every lead fast, update the sheet daily; every Monday copy the last 7 days into the scorecard and apply the rules.
+8. Routine: reply to every lead fast, update the sheet daily; use Track results to refresh Meta and record one week at a time. Record other providers manually.
 Rules: judge an ad only after 7 days or about 5% of the monthly budget; stop if CTR is below 0.8% (Meta) or 0.3% (LinkedIn) or cost per result is more than double the target; scale a winner by 20% every 3 days; if fewer than 1 in 4 results is qualified after 10, change the audience not the budget; if CTR is low change the hook; pause everything if the sheet and the platform disagree by more than 20%; never edit an ad set in its first 72 hours except to pause it.
 Troubleshooting: no events in test mode, tag inactive, no spend, low CTR, results but none qualified, ad rejected.`
 
@@ -524,7 +525,7 @@ func (s *server) rgPlan(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	acc := s.rgAccounts(ctx, uid)
 	evidence := rgAccountText(acc.Accounts)
-	head := "You are a senior paid-ads strategist. Be concrete, honest and specific to this business. Never invent facts, prices, awards, statistics or results. Where a number is an assumption say so in the text. Money is real: every campaign is created PAUSED by the owner and nothing may exceed the approved cap.\n\n" + rgGuide + "\n\nBRIEF\n" + rgBriefText(b, spend) + "\n\nMEASURED FROM THE OWNER'S CONNECTED ACCOUNTS\n" + evidence
+	head := "You are a senior paid-ads strategist. Be concrete, honest and specific to this business. Never invent facts, prices, awards, statistics or results. Where a number is an assumption say so in the text. Money is real: Ficx creates paused Meta traffic or awareness image ads and requires a separate confirmation to activate. For native Leads, messaging or other providers use the provider launch guide. Respect the planning limit. Never suggest raising spend while tracking or lead quality is uncertain.\n\n" + rgGuide + "\n\nBRIEF\n" + rgBriefText(b, spend) + "\n\nMEASURED FROM THE OWNER'S CONNECTED ACCOUNTS\n" + evidence
 	stepShape := `{"id":"","title":"","how":"exact click-by-click or copy-paste text","needs":["facebook"|"instagram"|"tiktok"|"google"|"linkedin"|"none"],"link":"https://... (official page, optional)"}`
 	var prompt string
 	switch in.Stage {

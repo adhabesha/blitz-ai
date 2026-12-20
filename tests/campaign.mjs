@@ -48,6 +48,7 @@ async function respond(route){
   if(p==="/api/publish/status")return json({done:true,items:[{platform:"facebook",state:"done"}]});
   if(p==="/api/rag/performance"){
     if(!q.get("id"))return json({campaigns:[campaign]});
+    if(q.get("ad"))return json({title:"Original headline",body:"Verified test creative"});
     const total={spend:70,clicks:52,leads:1,purchases:0,impressions:2000,frequency:1};
     return json({campaign,from:q.get("from"),to:q.get("to"),currency:"USD",total,ads:[{...total,id:"654321",name:"Ad A"}]});
   }
@@ -93,7 +94,9 @@ try{
   assert.match(await root.locator(".rg-copy textarea").inputValue(),/c=company-1&.*utm_campaign=/);
   await click("WhatsApp");
   await page.frameLocator(".rg-frame").getByText("Connect number",{exact:true}).waitFor();
-  await step(3);await click("Write brief, scripts and ads");await click("Use in Run ads");
+  await step(3);
+  await click("Research & script");await click("Research top ads and write the script");await click("Generate similar ads");
+  await click("Write brief, scripts and ads");await click("Use in Run ads");
   await root.getByPlaceholder("Headline (max 40 characters)").waitFor();
   await page.waitForFunction(()=>document.querySelector(".rg-tool input[placeholder^=Headline]")?.value==="Try it");
   await root.locator("input[type=file]").setInputFiles(image);
@@ -110,8 +113,10 @@ try{
   await page.frameLocator(".rg-frame").getByText("No conversations yet.",{exact:false}).waitFor();
   await step(6);await expectText("Best cost per result");
   await click("Save as a scorecard week");await expectText("Weekly report");
+  await click("Edit");
+  await root.getByLabel("Demos / orders").fill("1");await click("Add these numbers");
   await step(6);await click("Create similar ads");
-  await page.waitForFunction(()=>Array.from(document.querySelectorAll(".rg-tool textarea")).some(e=>e.value.includes("Ad A")));
+  await page.waitForFunction(()=>Array.from(document.querySelectorAll(".rg-tool textarea")).some(e=>e.value.includes("Verified test creative")));
   await click("+ New campaign");await root.getByLabel("Campaign name or offer").waitFor();
   assert.equal(await root.getByLabel("Campaign name or offer").inputValue(),"");
   await root.getByLabel("Saved campaigns").selectOption("state");
@@ -129,6 +134,10 @@ try{
   }
   assert(!requests.some(([path])=>path==="/api/ads/action"),"Unconfirmed activation");
   assert.equal(pages.get("state").state.actuals.length,1);
+  assert.equal(pages.get("state").state.actuals[0].outcomes,1);
+  await page.waitForTimeout(500);
+  await page.goto("https://ficx.test/crm?an=runadsgen");
+  await page.frameLocator("#anframe").locator(".rg-steps").waitFor();
   assert.deepEqual(errors,[]);
   console.log("Passed desktop and mobile campaign flow, company isolation and spending checks.");
 }catch(e){

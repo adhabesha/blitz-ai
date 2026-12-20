@@ -32,13 +32,20 @@ export function fillCampaign(d){
 export async function refresh(){
   const d=!workspace&&window.__bzAdDraft;
   if(d){window.__bzAdDraft=null;ui.head.value=d.head||"";ui.prim.value=d.prim||"";ui.desc.value=d.desc||"";ui.topic.value=d.topic||"";if(d.cta)ui.cta.value=d.cta;ui.msg.textContent="Ad copy added from Ad creative. Add the link, image, audience and budget."}
-  try{const d=await api("GET","/api/ads/accounts");ui.acct.innerHTML="";for(const a of d.accounts){const o=h("option",null,a.name+" ("+a.currency+")");o.value=a.id;o.dataset.currency=a.currency;ui.acct.appendChild(o)}
+  try{const d=await api("GET","/api/ads/accounts");ui.acct.innerHTML="";
+    if(workspace&&d.accounts.length>1){const choose=h("option",null,"Choose an account");choose.value="";ui.acct.appendChild(choose)}
+    for(const a of d.accounts){const o=h("option",null,a.name+" ("+a.currency+")");o.value=a.id;o.dataset.currency=a.currency;ui.acct.appendChild(o)}
     ui.budget.placeholder="Daily budget (max "+d.maxDaily+")";ui.msg.textContent=""}
   catch(e){ui.acct.innerHTML="";ui.msg.textContent=e.message}
 }
 async function create(){
   if(!ui.img.files[0]){ui.msg.textContent="Choose an image for the ad.";return}
-  if(workspace&&!await workspace.review({name:ui.name.value,account:ui.acct.value,currency:ui.acct.selectedOptions[0]?.dataset.currency,budget:+ui.budget.value,days:+ui.days.value||7,link:ui.link.value}))return;
+  if(workspace){
+    workspace.lock(true);ui.go.disabled=true;
+    try{
+      if(!await workspace.review({name:ui.name.value,account:ui.acct.value,currency:ui.acct.selectedOptions[0]?.dataset.currency,budget:+ui.budget.value,days:ui.days.value===""?7:+ui.days.value,link:ui.link.value}))return;
+    }finally{workspace.lock(false);ui.go.disabled=false}
+  }
   const fd=new FormData();
   for(const[k,v]of[["account",ui.acct.value],["name",ui.name.value],["objective",ui.obj.value],["link",ui.link.value],["headline",ui.head.value],["primary",ui.prim.value],["description",ui.desc.value],["cta",ui.cta.value],["countries",ui.countries.value],["ageMin",ui.ageMin.value],["ageMax",ui.ageMax.value],["gender",ui.gender.value],["dailyBudget",ui.budget.value],["days",ui.days.value]])fd.append(k,v);
   fd.append("image",ui.img.files[0]);

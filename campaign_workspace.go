@@ -198,6 +198,20 @@ func (s *server) rgPerformance(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Campaign unavailable for this account.", 404)
 		return
 	}
+	if ad := q.Get("ad"); ad != "" {
+		var detail struct {
+			Account  string `json:"account_id"`
+			Campaign string `json:"campaign_id"`
+			Creative struct{ Title, Body string }
+		}
+		if !reAct.MatchString(ad) || get(ad, "account_id,campaign_id,creative{title,body}", url.Values{}, &detail) != nil ||
+			detail.Account != acct || detail.Campaign != id {
+			http.Error(w, "This ad's copy could not be read.", 404)
+			return
+		}
+		jsonOut(w, map[string]string{"title": clip(detail.Creative.Title, 150), "body": clip(detail.Creative.Body, 1200)})
+		return
+	}
 	dates, _ := json.Marshal(map[string]string{"since": from, "until": to})
 	const metrics = "spend,impressions,inline_link_clicks,frequency,actions,action_values"
 	var totals, ads struct{ Data []perfRow }

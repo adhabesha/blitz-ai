@@ -105,7 +105,7 @@ function briefCard() {
   go.disabled = !!busy; add(bar, ok, go); add(c, bar);
   return c;
 }
-function briefPayload() { const b = state.brief; return { name: b.name, url: b.url, goal: b.goal, audience: b.audience, countries: b.countries, currency: b.currency, budget: b.budget, cap: b.cap, target: b.target, title: b.title, text: b.text, notes: b.notes, channels: channels() }; }
+function briefPayload() { const b = state.brief; return { name: b.name, url: b.url, goal: b.goal, audience: b.audience, countries: b.countries, currency: b.currency, budget: b.budget, cap: b.cap, target: b.target, title: b.title, text: b.text, notes: "Destination: "+state.tracking.destination+". "+b.notes, channels: channels() }; }
 
 async function runPlan(stage, week) {
   err = ""; busy = stage === "analyze" ? "Analyzing your inputs and accounts…" : stage === "evaluate" ? "Evaluating your numbers…" : "Building days 31 to 90…"; render();
@@ -184,7 +184,7 @@ function planCard() {
 // ---- numbers and evaluation ----
 const FIELDS = [["days", "Days live"], ["spend", "Amount spent"], ["impressions", "Impressions"], ["clicks", "Link clicks"], ["results", "Results (leads, sales…)"], ["qualified", "Qualified results"], ["outcomes", "Demos / orders"], ["sheetResults", "Matched CRM results (optional)"]];
 function numbersCard() {
-  const c = $("div", "rg-card"), chs = channels(); if(!chs.length)chs.push("meta","linkedin","google","tiktok","other"); if (!chs.includes(ui.entry.channel)) ui.entry.channel = chs[0];
+  const c = $("div", "rg-card"), chs = [...new Set([...channels(),...state.actuals.map(x=>x.channel)])]; if(!chs.length)chs.push("meta","linkedin","google","tiktok","other"); if (!chs.includes(ui.entry.channel)) ui.entry.channel = chs[0];
   add(c, $("h3", null, "Weekly scorecard"));
   add(c, $("p", "rg-mut", "Copy the last 7 days from each ad platform. Ficx checks them against the guide's stop and scale rules, then the AI adjusts the plan."));
   const g = $("div", "rg-grid");
@@ -198,7 +198,8 @@ function numbersCard() {
     const a = { week: ui.entry.week, channel: ui.entry.channel }; FIELDS.forEach(([k]) => { a[k] = num(refs[k].value); }); if (!a.days) a.days = 7;
     a.compared=refs.sheetResults.value!=="";
     if(a.week>13||!Number.isInteger(a.week)||FIELDS.some(([k])=>a[k]<0)||refs.spend.value==="")return problem("Enter spend, week 1–13 and non-negative numbers.");
-    record(a);
+    const prior=state.actuals.find(x=>x.week===a.week&&x.channel===a.channel);
+    record({...prior,...a});
   }));
   if (state.actuals.length) add(bar, btn("Evaluate and plan the next week", "pri", () => runPlan("evaluate", Math.max(...state.actuals.map(a => a.week)))));
   if (state.actuals.length) add(bar, btn("Build days 31 to 90", "pri", async () => {
@@ -210,7 +211,11 @@ function numbersCard() {
   if (state.actuals.length) {
     const t = $("table", "rg-table"), hr = $("tr"); ["Wk", "Channel", "Spend", "CTR", "CPC", "Results", "Cost/result", "Qualified", ""].forEach(x => add(hr, $("th", null, x))); add(t, hr);
     state.actuals.forEach((a, i) => { const r = $("tr"); const ctr = a.impressions ? (a.clicks / a.impressions * 100).toFixed(2) + "%" : "-", cpc = a.clicks ? (a.spend / a.clicks).toFixed(2) : "-", cpr = a.results ? (a.spend / a.results).toFixed(2) : "-";
-      add(r, $("td", null, a.week), $("td", null, a.channel), $("td", null, a.spend), $("td", null, ctr), $("td", null, cpc), $("td", null, a.results), $("td", null, cpr), $("td", null, a.qualified)); const x = $("td"); add(x, btn("Remove", "", () => { state.actuals.splice(i, 1); save(); render(); })); add(r, x); add(t, r); });
+      add(r, $("td", null, a.week), $("td", null, a.channel), $("td", null, a.spend), $("td", null, ctr), $("td", null, cpc), $("td", null, a.results), $("td", null, cpr), $("td", null, a.qualified)); const x = $("td"); add(x,btn("Edit","",()=>{
+        wk.value=ui.entry.week=a.week;cs.value=ui.entry.channel=a.channel;
+        for(const [key] of FIELDS)refs[key].value=key==="sheetResults"&&!a.compared&&!a[key]?"":a[key]??"";
+        refs.outcomes.focus();
+      }), btn("Remove", "", () => { state.actuals.splice(i, 1); save(); render(); })); add(r, x); add(t, r); });
     add(c, t);
   }
   return c;
@@ -245,13 +250,13 @@ function scriptCard() {
   const t = field("Title (your words)", inp("title", "your ad title")), d = field("Description (your words)", inp("text", "your ad description", "text", state.brief, true));
   add(c, t, d);
   const bar = $("div", "rg-btns"); bar.style.marginTop = "8px";
-  const go = btn(scriptBusy ? "Researching…" : "Research top ads and write the script", "pri", async () => {
+  const research = btn(scriptBusy ? "Researching…" : "Research top ads and write the script", "pri", async () => {
     if (!state.brief.name && !state.brief.title && !state.brief.text) { err = "Add what you are advertising, a title or a description first."; return render(); }
     scriptBusy = true; err = ""; render();
     try { const r = await api("POST", "/api/rag/script", { platform: si.platform, brief: briefPayload(), title: state.brief.title, description: state.brief.text, seconds: num(si.seconds) || 30, style: si.style || "" }); state.script = r; save(); }
     catch (e) { err = e.message; } scriptBusy = false; render();
   });
-  go.disabled = scriptBusy; add(bar, go); add(c, bar);
+  research.disabled = scriptBusy; add(bar, research); add(c, bar);
   const r = state.script; if (!r) return c;
   const s = r.script || {}, rs = r.research || {};
   if (!r.searched) add(c, $("div", "rg-stop", "Live web search was not available, so the research below is general knowledge, not a fresh search."));
@@ -309,6 +314,8 @@ async function flush(){
         revision=r.revision;
         const p=projects.find(x=>x.id===project);
         if(p)p.name=snapshot.brief.name;
+        const option=ov.querySelector(".rg-head select")?.selectedOptions[0];
+        if(option)option.textContent=snapshot.brief.name||"Untitled campaign";
       }
       saveLabel("Saved");return true;
     }catch(e){dirty=true;saveLabel("Unsaved · retry");problem(e.message);return false}
@@ -330,7 +337,10 @@ async function selectProject(id,isNew=false){
     state=drafts.get(id);
     for(const k of Object.keys(state))delete state[k];
     Object.assign(state,saved);
-    if(!r.state)state.brief.url=activeCompany()?.website||"";
+    if(!r.state){
+      const site=activeCompany()?.website||"";
+      state.brief.url=site&&!/^https?:/.test(site)?"https://"+site:site;
+    }
     if(!state.tag)state.tag="campaign-"+token().slice(0,10);
     state.tracking||={source:"meta",medium:"paid-social",content:"variant-a",destination:"website"};
     if(!projects.some(p=>p.id===id))projects.unshift({id,name:state.brief.name});

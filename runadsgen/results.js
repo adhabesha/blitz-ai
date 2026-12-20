@@ -30,6 +30,15 @@ export function crmSummary(x){
       const leads=await getLeads(x);
       summary.replaceChildren(stats(x,[["Matched",leads.length],["New",leads.filter(l=>l.status==="new").length],
         ["Qualified or converted",leads.filter(qualified).length],["Converted",leads.filter(l=>l.status==="converted").length]]));
+      if(leads.length){
+        const value=$("div");add(summary,value);
+        api("GET","/api/crm/list?e=deals").then(d=>{
+          const ids=new Set(leads.map(l=>l.id));
+          const deals=(d.items||[]).filter(d=>ids.has(d.leadId));
+          const won=deals.filter(d=>d.stage==="won");
+          add(value,stats(x,[["Open deals",deals.filter(d=>!["lost","won"].includes(d.stage)).length],["Won deals",won.length],["Won value · CRM currency",n(won.reduce((sum,d)=>sum+Number(d.value||0),0))]]));
+        }).catch(()=>{value.textContent="Deal totals unavailable."});
+      }
       if(!leads.length)add(summary,$("p","rg-mut","No matches yet. Send a test form, sync Meta or assign this tag in the Campaign field on an existing CRM lead."),row(btn("Test a link","",()=>go("setup","links")),btn("Lead sources","",()=>go("setup","sources"))));
       for(const l of leads){
         const line=$("div","rg-row"),left=$("div");
@@ -84,6 +93,7 @@ function report(x,data,selected,container){
     try{await api("POST","/api/ads/action",{type:"pause",id:campaign.id,account});status.textContent="Pause submitted. Refresh to confirm current status."}
     catch(e){handle(status,e);pause.disabled=false}
   });
+  pause.disabled=campaign.effective_status==="PAUSED";
   const tools=$("div"),preview=fn=>{tools.replaceChildren();fn(tools,{id:campaign.id,account})};
   add(panel,row(btn("Review audience","",()=>preview(audienceFix)),btn("Preview budget change","",()=>preview(scaleFix)),pause),status,tools);
   container.replaceChildren(panel);
@@ -115,8 +125,15 @@ function report(x,data,selected,container){
     add(leaders,$("h3",null,"Best cost per result"),$("p","rg-mut","Compare volume before choosing a winner. A small sample may be misleading."));
     for(const a of sorted.slice(0,5)){
       const line=a.name+" · "+n(a[metric])+" "+metric+" · "+currency+" "+rate(a.spend,a[metric])+" each · "+pct(a.clicks,a.impressions)+" link CTR";
-      add(leaders,add($("div","rg-row"),$("div",null,line),btn("Create similar ads","",()=>{
-        state.winner=campaign.name+" / "+line+"\n"+(state.draft?.prim||state.brief.text||"");
+      add(leaders,add($("div","rg-row"),$("div",null,line),btn("Create similar ads","",async e=>{
+        const b=e.currentTarget;b.disabled=true;b.textContent="Reading ad copy…";x.lock(true);
+        let copy="";
+        try{
+          const d=await api("GET","/api/rag/performance?"+new URLSearchParams({...selected,from,to,ad:a.id}));
+          copy=[d.title,d.body].filter(Boolean).join("\n");
+        }catch{}finally{x.lock(false);b.disabled=false;b.textContent="Create similar ads"}
+        if(!container.isConnected||!b.isConnected)return;
+        state.winner=campaign.name+" / "+line+"\n"+(copy||"Performance data only. Add the original copy if available.");
         go("create","ideas",true);
       })));
     }
