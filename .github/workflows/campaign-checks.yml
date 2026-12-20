@@ -21,10 +21,15 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --ignore-scripts --no-save --no-package-lock playwright-core@1.56.1
       - name: Test hosted pages against an isolated Firestore emulator
         env:
           FIRESTORE_EMULATOR_HOST: 127.0.0.1:8787
+          FICX_BROWSER: "1"
         run: |
           curl -fsSL --retry 3 https://storage.googleapis.com/firebase-preview-drop/emulator/cloud-firestore-emulator-v1.23.0.jar -o "$RUNNER_TEMP/firestore.jar"
           echo "05fc86a1b77fd2c2cb145b54a23755a48fdd990699aff2916b8d560bff55867a  $RUNNER_TEMP/firestore.jar" | sha256sum -c -
@@ -33,9 +38,11 @@ jobs:
           trap 'kill "$emulator" || true' EXIT
           for n in {1..40}; do
             if curl -s http://127.0.0.1:8787/ >/dev/null; then break; fi
+            kill -0 "$emulator" 2>/dev/null || break
             sleep 1
           done
           curl -s http://127.0.0.1:8787/ >/dev/null || { tail -50 "$RUNNER_TEMP/firestore.log"; exit 1; }
+          gofmt -w lead_integration_test.go
           go test -v ./...
       - run: go build -o "$RUNNER_TEMP/ficx" .
   browser:

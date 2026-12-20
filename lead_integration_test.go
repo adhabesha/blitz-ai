@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -99,4 +101,22 @@ func TestLandingPageToCRM(t *testing.T) {
 	visit(path,nil,404)
 	set(member,map[string]any{"role":"viewer"})
 	editor("publish",5,403)
+	if os.Getenv("FICX_BROWSER") == "1" {
+		set(member, map[string]any{"role": "marketing"})
+		key:=randHex(12)
+		set(db.Collection("users").Doc(campaignOwner(uid, brand)).Collection("runadsgen").Doc(key), map[string]any{"state": `{"tag":"summer"}`})
+		mux := http.NewServeMux()
+		mux.HandleFunc("/p/", s.hostedPage)
+		mux.Handle("/runadsgen/",http.FileServer(http.FS(rgFS)))
+		mux.HandleFunc("/api/rag/page",func(w http.ResponseWriter, r *http.Request){
+			s.pageForCampaign(w,r,&crmReq{s:s,ctx:r.Context(),r:r,uid:uid,cid:brand},uid,key)
+		})
+		fixture:=httptest.NewServer(mux)
+		defer fixture.Close()
+		cmd:=exec.Command("node","tests/campaign.mjs")
+		cmd.Env=append(os.Environ(),"FICX_TEST_ORIGIN="+fixture.URL)
+		if output,err:=cmd.CombinedOutput();err!=nil{
+			t.Fatalf("Chrome failed: %v\n%s",err,output)
+		} else { t.Log(string(output)) }
+	}
 }

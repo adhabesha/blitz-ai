@@ -25,6 +25,10 @@ async function respond(route){
   }
   if(/^\/(static|runads|runadsgen)\//.test(p))return route.fulfill({path:"."+p});
   requests.push([p,request.method(),request.headers()["x-company"]]);
+  if(p==="/api/rag/page" && process.env.FICX_TEST_ORIGIN){
+    const response=await route.fetch({url:process.env.FICX_TEST_ORIGIN+p+new URL(request.url()).search});
+    return route.fulfill({response});
+  }
   if(p==="/api/workspace")return json({companies:[company],mode:"hybrid"});
   if(p==="/api/reports"||p==="/api/publish/scheduled")return json([]);
   if(p==="/api/social/status")return json({providers:{facebook:{connected:true}}});
@@ -135,6 +139,62 @@ try{
   assert(!requests.some(([path])=>path==="/api/ads/action"),"Unconfirmed activation");
   assert.equal(pages.get("state").state.actuals.length,1);
   assert.equal(pages.get("state").state.actuals[0].outcomes,1);
+  if(process.env.FICX_TEST_ORIGIN){
+    await page.setViewportSize({width:1480,height:1050});
+    await step(2);await click("Build a landing page");
+    const maker=root.locator(".lp-maker");
+    await maker.getByLabel("Headline",{exact:true}).fill("A tailored spring trial");
+    await maker.getByLabel("Company logo",{exact:false}).setInputFiles({
+      name:"logo.png",mimeType:"image/png",buffer:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=","base64")
+    });
+    await maker.getByRole("button",{name:"Remove image"}).waitFor();
+    await click("Sections");
+    await maker.getByLabel("section type").selectOption("faq");await click("Add section");
+    await maker.getByLabel("Question",{exact:true}).fill("What happens next?");
+    await maker.getByLabel("Answer",{exact:true}).fill("We will send suggested times.");
+    await click("Form");
+    await maker.getByLabel("field type").selectOption("select");await click("Add field");
+    await maker.getByLabel("Field label").last().fill("Team size");
+    await maker.getByLabel("Choices",{exact:false}).last().fill("Small team\nLarge team");
+    await maker.getByLabel("field type").selectOption("number");await click("Add field");
+    await maker.getByLabel("Field label").last().fill("Seats");
+    await maker.getByLabel("Submit button").fill("Request trial");
+    await click("Thank you");
+    await maker.getByLabel("Thank-you heading").fill("Your trial request is in");
+    await click("Phone preview");
+    await page.frameLocator(".lp-frame").getByText("Your trial request is in").waitFor();
+    await click("Save draft");await expectText("Draft saved");
+    await click("Publish page");await expectText("Page published");
+    const campaignURL=new URL(await maker.getByRole("link",{name:/Open live page/}).getAttribute("href"));
+    assert.match(campaignURL.pathname,/^\/p\/[0-9a-f]{32}$/);
+    assert.equal(campaignURL.searchParams.get("utm_source"),"meta");
+    const visitor=await browser.newPage({viewport:{width:390,height:844}});
+    visitor.setDefaultTimeout(6000);
+    await visitor.goto(process.env.FICX_TEST_ORIGIN+campaignURL.pathname+campaignURL.search);
+    await visitor.getByText("A tailored spring trial").waitFor();
+    await visitor.locator("summary").click();
+    await visitor.getByText("We will send suggested times.").waitFor();
+    assert(await visitor.evaluate(()=>document.body.scrollWidth<=innerWidth));
+    assert.equal(await visitor.locator(".brand").getAttribute("href"),company.website);
+    await visitor.getByLabel("Email").fill("mobile@example.com");
+    await visitor.getByLabel("Team size").selectOption("Small team");
+    await visitor.getByLabel("Seats").fill("25");
+    await visitor.getByRole("button",{name:/Request trial/}).click();
+    await visitor.waitForURL("**/thank-you?ref=*");
+    await visitor.getByText("Your trial request is in").waitFor();
+    await visitor.close();
+    await click("Use in Run ads");
+    assert.equal(await root.getByPlaceholder("https://yourwebsite.com/landing-page").inputValue(),campaignURL.href);
+    await step(6);await expectText("Submission rate");await expectText("100.0%");
+    await step(2);await click("Landing page");
+    assert.equal(await maker.getByLabel("Headline",{exact:true}).inputValue(),"A tailored spring trial");
+    await maker.getByLabel("Headline",{exact:true}).fill("Revised campaign");
+    await click("Publish changes");await expectText("Page published");
+    assert.equal(await maker.getByRole("link",{name:/Open live page/}).getAttribute("href"),campaignURL.href);
+    await click("Unpublish");await expectText("Page offline");
+    assert(requests.filter(([path])=>path==="/api/rag/page").every(([,method,c])=>c===company.id));
+    console.log("Published, submitted, measured, edited and unpublished a campaign landing page.");
+  }
   await page.waitForTimeout(500);
   await page.goto("https://ficx.test/crm?an=runadsgen");
   await page.frameLocator("#anframe").locator(".rg-steps").waitFor();
