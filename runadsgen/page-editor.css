@@ -43,3 +43,12 @@
 @media(min-width:921px){
  .lp-fields{max-height:clamp(490px,72vh,920px);overflow:auto}
 }
+
+.lp-enlarge{padding:12px;width:96vw;height:95vh;max-height:none;max-width:1500px;border:1px solid var(--line);border-radius:18px;background:var(--bg1);color:var(--ink)}
+.lp-enlarge::backdrop{background:#081329cc}
+.lp-enlarge[open]{display:flex;flex-direction:column;gap:10px}
+.lp-enlarge .rg-btns{justify-content:flex-end;margin:0}
+.lp-expanded{align-self:center;flex:1;width:100%;background:#fff;border:0;border-radius:10px}
+.lp-expanded.phone{max-width:390px}
+.lp-mode{justify-content:flex-start}
+.lp-mode .rg-sel{margin-right:auto}

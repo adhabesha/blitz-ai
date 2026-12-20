@@ -72,6 +72,7 @@ page.on("pageerror",e=>{errors.push(e.message);console.error(e.stack)});
 page.on("dialog",d=>d.accept());
 await page.route("**/*",respond);
 await page.addInitScript(c=>{
+  if(location.origin!=="https://ficx.test")return;
   localStorage.setItem("ficx.co",c.id);
   localStorage.setItem("ficx.coinfo",JSON.stringify(c));
   sessionStorage.setItem("ficx.picked","1");
@@ -163,6 +164,9 @@ try{
     await maker.getByLabel("Thank-you heading").fill("Your trial request is in");
     await click("Phone preview");
     await page.frameLocator(".lp-frame").getByText("Your trial request is in").waitFor();
+    await click("Full screen");
+    await page.frameLocator(".lp-expanded").getByText("Your trial request is in").waitFor();
+    await click("Close preview");
     await click("Save draft");await expectText("Draft saved");
     await click("Publish page");await expectText("Page published");
     const campaignURL=new URL(await maker.getByRole("link",{name:/Open live page/}).getAttribute("href"));
@@ -172,6 +176,11 @@ try{
     visitor.setDefaultTimeout(6000);
     await visitor.goto(process.env.FICX_TEST_ORIGIN+campaignURL.pathname+campaignURL.search);
     await visitor.getByText("A tailored spring trial").waitFor();
+    assert.equal(await visitor.locator(".brand img").evaluate(e=>e.complete&&e.naturalWidth>0),true);
+    assert.equal(await visitor.locator("main.split").evaluate(e=>getComputedStyle(e).display),"grid");
+    await visitor.setViewportSize({width:1360,height:880});
+    assert(await visitor.locator("form").evaluate(e=>e.getBoundingClientRect().x>innerWidth/2));
+    await visitor.setViewportSize({width:390,height:844});
     await visitor.locator("summary").click();
     await visitor.getByText("We will send suggested times.").waitFor();
     assert(await visitor.evaluate(()=>document.body.scrollWidth<=innerWidth));
@@ -201,7 +210,7 @@ try{
   assert.deepEqual(errors,[]);
   console.log("Passed desktop and mobile campaign flow, company isolation and spending checks.");
 }catch(e){
-  console.log((await root.innerText()).slice(0,1700));
+  console.log((await root.innerText({timeout:1500}).catch(()=>"")).slice(0,1700));
   for(const f of page.frames().slice(1))console.log((await f.locator("body").innerText().catch(()=>"")).slice(-600));
   throw e;
 }finally{await browser.close()}

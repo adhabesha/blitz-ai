@@ -17,7 +17,7 @@ function defaults(x,company){
     benefits:"Recommendations based on your needs\nClear next steps and answers to your questions",
     quote:"",attribution:"",blocks:[],formTitle:"Talk to our team",
     hint:"Where should we send your reply?",fields:[field("name"),field("email")],
-    button:"Get in touch",notice:"We’ll use these details to respond to your request.",privacy:"",
+    button:"Send my request",notice:"We’ll use these details to respond to your request.",privacy:"",
     thanks:"Thank you. We’ve received your request.",next:"Our team will review your details and get in touch.",
     action:"",actionURL:"",whatsapp:""
   };
@@ -50,6 +50,10 @@ export function pageBuilder(x){
   const top=$("div","lp-top"),section=$("div","lp-fields"),side=$("div","lp-editor");
   const preview=$("div","lp-preview"),actions=$("div","lp-actions"),notice=$("p","lp-notice");
   const frame=$("iframe","lp-frame");
+  const dialog=$("dialog","lp-enlarge"),large=$("iframe","lp-expanded");
+  large.title="Full page preview";large.setAttribute("sandbox","");
+  add(dialog,row(btn("Close preview","",()=>dialog.close())),large);
+  dialog.onclose=()=>large.removeAttribute("srcdoc");
   frame.title="Campaign page preview";frame.setAttribute("sandbox","");
   const saveStatus=$("span","rg-mut","Loading page…"), liveStatus=$("span","rg-chip");
   saveStatus.setAttribute("role","status");notice.setAttribute("role","alert");
@@ -127,9 +131,10 @@ export function pageBuilder(x){
     if(!data.live)return;
     const publicURL=location.origin+"/p/"+data.id;
     const campaignURL=trackedLink({...state.tracking,destination:"landing"})||publicURL;
+    const embedURL=publicURL+"?utm_source=company-website&amp;utm_medium=referral&amp;utm_content=embedded-page";
     const details=$("details","lp-share");
     add(details,$("summary",null,"Share or embed on your website"),copyBox("Public link",publicURL),
-      copyBox("Embed code",'<iframe title="Contact us" loading="lazy" src="'+publicURL+'" style="width:100%;height:960px;border:0"></iframe>'),
+      copyBox("Embed code",'<iframe title="Contact us" loading="lazy" src="'+embedURL+'" style="width:100%;height:960px;border:0"></iframe>'),
       $("p","rg-mut","Paste the embed code into your site’s HTML block. For ads, use the campaign link with source and creative labels."));
     add(actions,row(link(campaignURL,"Open live page ↗"),btn("Tracking links","",()=>go("setup","links")),
       btn("Use in Run ads","",()=>{syncCampaign(true);go("launch","paid",true)}),
@@ -254,7 +259,16 @@ export function pageBuilder(x){
     const which=chooser([["page","Landing page"],["thanks","Thank-you page"]],thanks?"thanks":"page",v=>{
       thanks=v==="thanks";showPreview();
     },"Preview screen");
-    add(mode,which,toggle);
+    const enlarge=btn("Full screen","",async()=>{
+      clearTimeout(previewTimer);
+      enlarge.disabled=true;
+      await showPreview();
+      if(root.isConnected&&frame.srcdoc){
+        large.srcdoc=frame.srcdoc;large.classList.toggle("phone",mobile);dialog.showModal();
+      }
+      enlarge.disabled=false;
+    });
+    add(mode,which,toggle,enlarge);
   }
   async function start(){
     try{
@@ -276,6 +290,6 @@ export function pageBuilder(x){
   add(side,tabs,section);
   add(preview,mode,frame,$("small","rg-mut","Preview only. Links and submissions are disabled here."));
   add(stage,side,preview);
-  add(root,top,notice,actions,stage);error("");start();
+  add(root,top,notice,actions,stage,dialog);error("");start();
   return root;
 }

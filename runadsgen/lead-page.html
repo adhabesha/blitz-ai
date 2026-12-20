@@ -35,7 +35,7 @@
     {{if .Benefits}}<ul>{{range lines .Benefits}}<li>{{.}}</li>{{end}}</ul>{{end}}
     {{if .Photo}}<img class="offer" src="{{asset .Photo}}" alt="{{.Alt}}">{{end}}
     {{if .Quote}}<figure><blockquote>“{{.Quote}}”</blockquote><figcaption>— {{.Attribution}}</figcaption></figure>{{end}}
-    {{if .Blocks}}<a class="skip" href="#request">{{.Button}} ↓</a>{{end}}
+    {{if .Blocks}}<a class="skip" {{if not .Preview}}href="#request"{{end}}>{{.Button}} ↓</a>{{end}}
     {{range .Blocks}}
       {{if eq .Kind "faq"}}<details><summary>{{.Title}}</summary><p>{{.Body}}</p></details>
       {{else}}<section>
