@@ -1,0 +1,137 @@
+// Exercise the real dashboard modules against synthetic accounts. No live provider calls.
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+import {chromium} from "playwright-core";
+const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||"/usr/bin/google-chrome"});
+const company={id:"company-1",name:"Sample Studio",website:"https://company.test/book?ref=demo"};
+const account={id:"act_123456",name:"Example Ads",currency:"USD"};
+const campaign={id:"123456789",name:"Spring trial",objective:"TRAFFIC",effective_status:"PAUSED"};
+const pages=new Map(),errors=[],requests=[];
+const firebase=`
+export const initializeApp=x=>x,signOut=async()=>{};
+const user={uid:"tester",displayName:"Sample",getIdToken:async()=>"fixture"};
+export const getAuth=()=>({currentUser:user});
+export const onAuthStateChanged=(a,fn)=>setTimeout(()=>fn(user),10);`;
+const at=new Date(Date.now()-2*86400000).toISOString();
+async function respond(route){
+  const request=route.request(),{pathname:p,searchParams:q,origin}=new URL(request.url());
+  const js=body=>route.fulfill({body,contentType:"application/javascript"});
+  const json=data=>route.fulfill({json:data});
+  if(p.includes("firebase")&&p.endsWith(".js"))return js(firebase);
+  if(origin!=="https://ficx.test")return route.fulfill({body:""});
+  if(p==="/dashboard"||p==="/crm"){
+    const body=(await readFile("templates"+p+".html","utf8")).replace(/\{\{\.\w+\}\}/g,'"fixture"');
+    return route.fulfill({body,contentType:"text/html"});
+  }
+  if(/^\/(static|runads|runadsgen)\//.test(p))return route.fulfill({path:"."+p});
+  requests.push([p,request.method(),request.headers()["x-company"]]);
+  if(p==="/api/workspace")return json({companies:[company],mode:"hybrid"});
+  if(p==="/api/reports"||p==="/api/publish/scheduled")return json([]);
+  if(p==="/api/social/status")return json({providers:{facebook:{connected:true}}});
+  if(p==="/api/rag/context")return json({accounts:[{id:"facebook",name:"Facebook",connected:true,status:"ok"}]});
+  if(p==="/api/rag/state"){
+    if(q.get("list"))return json({items:[...pages.keys()].map(id=>({id}))});
+    const key=q.get("id");
+    if(request.method()==="POST"){
+      const {state,revision}=request.postDataJSON();
+      if(revision!==(pages.get(key)?.revision||0))return route.fulfill({status:409,body:"revision mismatch"});
+      pages.set(key,{state,revision:revision+1});
+    }
+    return json(pages.get(key)||{state:null,revision:0});
+  }
+  if(p==="/api/rag/plan")return json({result:{summary:"Plan ready",split:{meta:300},weeks:[]}});
+  if(p==="/api/rag/script")return json({script:{title:"A test title",primaryText:"A test message"},searched:true});
+  if(p==="/api/adcreative")return json({concepts:[{adCopy:{headline:"Try it",primary:"Book a demo",description:"Today"}}]});
+  if(p==="/api/ads/accounts")return json({accounts:[account],maxDaily:20});
+  if(p==="/api/ads/launch")return json({account:"123456",campaignId:campaign.id,dailyBudget:10,summary:"Test campaign"});
+  if(p==="/api/publish")return json({id:"pub1"});
+  if(p==="/api/publish/status")return json({done:true,items:[{platform:"facebook",state:"done"}]});
+  if(p==="/api/rag/performance"){
+    if(!q.get("id"))return json({campaigns:[campaign]});
+    const total={spend:70,clicks:52,leads:1,purchases:0,impressions:2000,frequency:1};
+    return json({campaign,from:q.get("from"),to:q.get("to"),currency:"USD",total,ads:[{...total,id:"654321",name:"Ad A"}]});
+  }
+  if(p==="/api/crm/me")return json({state:"ok",workspace:{name:"Test"},me:{uid:"test",role:"owner"},perms:{leads:"vcex",integrations:"vce",reports:"v"},leadStatus:["new","qualified"]});
+  if(p==="/api/crm/list")return json({items:[
+    {id:"l1",name:"Matched lead",campaignId:campaign.id,status:"qualified",createdAt:at},
+    {id:"l2",name:"Other campaign",campaignId:"987654",status:"new",createdAt:at}
+  ]});
+  if(p==="/api/crm/integrations")return json({formUrl:"https://ficx.test/crm/form/example/form?c=company-1",metaPages:[],metaWebhook:{},hookLog:[]});
+  if(p==="/api/crm/whatsapp")return json({numbers:[]});
+  if(p==="/api/crm/chats")return json({chats:[]});
+  return json({});
+}
+const page=await browser.newPage({viewport:{width:1370,height:920}});
+page.setDefaultTimeout(8500);
+page.on("pageerror",e=>{errors.push(e.message);console.error(e.stack)});
+page.on("dialog",d=>d.accept());
+await page.route("**/*",respond);
+await page.addInitScript(c=>{
+  localStorage.setItem("ficx.co",c.id);
+  localStorage.setItem("ficx.coinfo",JSON.stringify(c));
+  sessionStorage.setItem("ficx.picked","1");
+},company);
+const root=page.locator("#campaign-workspace"),click=name=>root.getByRole("button",{name,exact:true}).click();
+const step=i=>root.locator(".rg-steps button").nth(i-1).click();
+const expectText=t=>root.getByText(t,{exact:false}).first().waitFor();
+const image={name:"test.jpg",mimeType:"image/jpeg",buffer:Buffer.from("test media")};
+try{
+  await page.goto("https://ficx.test/dashboard");
+  await page.locator('[data-kind="runadsgen"]').click();
+  await expectText("Use for ads");
+  await root.getByLabel("Campaign name or offer").fill(campaign.name);
+  await root.getByLabel("Monthly ad budget").fill("300");
+  await root.getByLabel("Countries").fill("US");
+  await root.locator("#rg-ack").check();
+  await click("Analyze and build my 4-week plan");
+  await expectText("Plan ready");
+  await step(2);await click("Tracking links");
+  await expectText("Campaign link");
+  assert.match(await root.locator(".rg-copy textarea").inputValue(),/ref=demo&.*utm_campaign=/);
+  await root.getByLabel("Destination",{exact:true}).selectOption("form");
+  await click("Use this company’s hosted form");
+  assert.match(await root.locator(".rg-copy textarea").inputValue(),/c=company-1&.*utm_campaign=/);
+  await click("WhatsApp");
+  await page.frameLocator(".rg-frame").getByText("Connect number",{exact:true}).waitFor();
+  await step(3);await click("Write brief, scripts and ads");await click("Use in Run ads");
+  await root.getByPlaceholder("Headline (max 40 characters)").waitFor();
+  await page.waitForFunction(()=>document.querySelector(".rg-tool input[placeholder^=Headline]")?.value==="Try it");
+  await root.locator("input[type=file]").setInputFiles(image);
+  await click("Create campaign (paused)");
+  await expectText("Campaign created (PAUSED)");
+  await click("Activate and start spending");await expectText("amount does not match");
+  await click("Publish to all");
+  await click("Image");await root.locator("input[type=file]").setInputFiles(image);
+  await click("Facebook Page");await click("Publish");await expectText("Finished.");
+  await step(5);await expectText("Matched lead");
+  assert.equal(await root.getByText("Other campaign").count(),0);
+  await click("Chats");
+  await page.frameLocator(".rg-frame").getByText("No conversations yet.",{exact:false}).waitFor();
+  await step(6);await expectText("Best cost per result");
+  await click("Save as a scorecard week");await expectText("Weekly report");
+  await step(6);await click("Create similar ads");
+  await page.waitForFunction(()=>Array.from(document.querySelectorAll(".rg-tool textarea")).some(e=>e.value.includes("Ad A")));
+  await click("+ New campaign");await root.getByLabel("Campaign name or offer").waitFor();
+  assert.equal(await root.getByLabel("Campaign name or offer").inputValue(),"");
+  await root.getByLabel("Saved campaigns").selectOption("state");
+  await expectText("Build on a winning ad");
+  await page.setViewportSize({width:390,height:844});
+  for(let i=1;i<=6;i++){
+    await step(i);
+    await page.waitForTimeout(220);
+    const overflow=await root.evaluate(e=>e.scrollWidth-e.clientWidth);
+    assert(overflow<=2,"Overflow in stage "+i+" by "+overflow+"px");
+  }
+  for(const p of ["/api/ads/launch","/api/publish","/api/rag/state","/api/rag/performance","/api/crm/list"]){
+    const relevant=requests.filter(([path])=>path===p);
+    assert(relevant.length&&relevant.every(([,method,c])=>c===company.id),"Company scope missing on "+p);
+  }
+  assert(!requests.some(([path])=>path==="/api/ads/action"),"Unconfirmed activation");
+  assert.equal(pages.get("state").state.actuals.length,1);
+  assert.deepEqual(errors,[]);
+  console.log("Passed desktop and mobile campaign flow, company isolation and spending checks.");
+}catch(e){
+  console.log((await root.innerText()).slice(0,1700));
+  for(const f of page.frames().slice(1))console.log((await f.locator("body").innerText().catch(()=>"")).slice(-600));
+  throw e;
+}finally{await browser.close()}
