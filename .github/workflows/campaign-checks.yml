@@ -18,6 +18,13 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: Prepare campaign page code for review
+        run: gofmt -w lead_page.go lead_page_test.go lead_publish.go
+      - uses: actions/upload-artifact@v4
+        with:
+          name: formatted-landing
+          path: lead_*.go
+          retention-days: 1
       - run: go test ./...
       - run: go build -o "$RUNNER_TEMP/ficx" .
   browser:
