@@ -1,0 +1,39 @@
+name: Campaign checks
+on:
+  push:
+    branches: [feature/ficx-campaign-workspace, main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: campaigns-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test ./...
+      - run: go build -o "$RUNNER_TEMP/ficx" .
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          for file in static/*.js runadsgen/*.js; do
+            node --input-type=module --check < "$file"
+          done
+      - if: hashFiles('tests/campaign.mjs') != ''
+        run: |
+          npm install --ignore-scripts --no-save --no-package-lock playwright-core@1.56.1
+          node tests/campaign.mjs
