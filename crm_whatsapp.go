@@ -3,19 +3,81 @@ package main
 // WhatsApp Business (Cloud API): messages arrive through the same Meta webhook and land in CRM Chats and Automations.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
 
+func waFailure(code int) string {
+	switch code {
+	case 131030:
+		return "WhatsApp rejected this recipient (131030). For a test sender, add and verify the recipient in Meta’s WhatsApp API Setup. For customer chats, check the registered business Phone Number ID in Lead sources."
+	case 131047:
+		return "The WhatsApp 24-hour reply window has closed (131047). Wait for a new message or use an approved template."
+	case 190:
+		return "WhatsApp rejected the access token (190). Reconnect this number under Lead sources."
+	case 0:
+		return "WhatsApp could not confirm this send. Check the conversation before retrying."
+	default:
+		return fmt.Sprintf("WhatsApp rejected the message (Meta error %d). Check the number and connection under Lead sources.", code)
+	}
+}
+
+// Older automation failures contain a truncated Graph response rather than
+// a complete JSON object. Translate those on read without rewriting history.
+var waStoredCode = regexp.MustCompile(`(?:\(#|"code"\s*:\s*)([0-9]+)\b`)
+
+func waChatError(cv map[string]any) string {
+	msg := sv(cv, "lastError")
+	if sv(cv, "status") == "human" {
+		// Older manual replies did not clear the previous automation failure.
+		return ""
+	}
+	if m := waStoredCode.FindStringSubmatch(msg); m != nil {
+		code, _ := strconv.Atoi(m[1])
+		return waFailure(code)
+	}
+	if strings.Contains(msg, "Recipient phone number not in allowed list") {
+		return waFailure(131030)
+	}
+	if strings.HasPrefix(msg, "Message failed:") {
+		return waFailure(0)
+	}
+	return msg
+}
 
 func waSend(ctx context.Context, tok, phoneID, to, text string) error {
-	return graphPost(ctx, "https://graph.facebook.com/v21.0/"+phoneID+"/messages", tok, map[string]any{
+	b, _ := json.Marshal(map[string]any{
 		"messaging_product": "whatsapp", "to": reDigits.ReplaceAllString(to, ""), "type": "text", "text": map[string]any{"body": text}})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://graph.facebook.com/v21.0/"+phoneID+"/messages", bytes.NewReader(b))
+	if err != nil {
+		return errors.New(waFailure(0))
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return errors.New(waFailure(0))
+	}
+	defer resp.Body.Close()
+	var result struct {
+		Error    struct{ Code int }
+		Messages []struct{ ID string }
+	}
+	if json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&result) != nil ||
+		resp.StatusCode/100 != 2 || result.Error.Code != 0 || len(result.Messages) == 0 || result.Messages[0].ID == "" {
+		return errors.New(waFailure(result.Error.Code))
+	}
+	return nil
 }
 
 func (s *server) crmWhatsApp(w http.ResponseWriter, r *http.Request) {

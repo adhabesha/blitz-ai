@@ -3,6 +3,7 @@ import{getAuth,onAuthStateChanged,signOut}from"https://www.gstatic.com/firebasej
 import{h,add,api,setAuth,copy,icon}from"./ui.js";
 import{outbound}from"./crm_out.js";
 import{phoneApp}from"./crm_mobile.js";
+import{chatChannel,chatNotice}from"./crm_chat.js";
 import{initWorkspace,workspaceBar,clearPicked}from"./workspace.js";
 let MOBI=null;
 
@@ -246,12 +247,12 @@ const VIEWS={
     const box=h("div","bx-chat"),list=h("div","bx-cl"),pane=h("div","bx-ct");box.append(list,pane);v.appendChild(box);
     const phone=matchMedia("(max-width:760px)");const open=(c,tap)=>{S.chat=c.id;if(tap&&phone.matches){S.chatOpen=true;box.classList.add("mopen")}list.childNodes.forEach(n=>n.classList.toggle("on",n.dataset.id===c.id));pane.innerHTML="";const hd=h("div","bx-ph");hd.style.position="static";const s=h("span",null,label(c.status||"open"));const bk=h("button","bx-back","\u2039");bk.type="button";bk.setAttribute("aria-label","Back to chats");bk.onclick=()=>{S.chatOpen=false;box.classList.remove("mopen")};hd.append(bk,h("h2",null,(c.name||"Contact")+" · "+label(c.channel)),pill(c.status||"open"));
       if(c.flowName)hd.appendChild(h("small","bz-mut","Automation: "+c.flowName));if(c.status==="human"&&can("leads","e")){const r=h("button","bz-mini","Resume automation");r.onclick=async()=>{await api("POST","/api/crm/chat/resume",{id:c.id});show("chats")};hd.appendChild(r)}pane.appendChild(hd);
-      if(c.lastError)pane.appendChild(h("p","crm-msg err",c.lastError));
+      const notice=chatNotice(c,pane);notice(c.lastError);
       const m=h("div","bx-cm");for(const x of A(c.msgs)){const b=h("div","bx-b "+x.d);b.append(x.t,h("small",null,ago(x.at)));m.appendChild(b)}pane.appendChild(m);m.scrollTop=m.scrollHeight;
-      if(can("leads","e")){const f=h("div","bx-cf"),i=mk("input",{placeholder:"Reply as your team (pauses automations for 24 h)"}),sd=h("button","bz-btn","Send");const go=async()=>{if(!i.value.trim())return;sd.disabled=true;try{await api("POST","/api/crm/chat/send",{id:c.id,text:i.value});show("chats")}catch(x){msg(pane,x.message,1);sd.disabled=false}};sd.onclick=go;i.onkeydown=ev=>{if(ev.key==="Enter")go()};f.append(i,sd);pane.appendChild(f)}};
-    for(const c of data){const it=h("div","bx-ci");it.dataset.id=c.id;const a=h("span","bx-av",(c.name||"?")[0].toUpperCase());a.style.background=c.channel==="instagram"?"#d6249f":"#1877f2";const t=h("div");add(t,h("b",null,c.name||"Contact"),h("small",null,(A(c.msgs).slice(-1)[0]||{}).t||""));add(it,a,t);it.onclick=()=>open(c,1);list.appendChild(it)}
+      if(can("leads","e")){const f=h("div","bx-cf"),i=mk("input",{placeholder:"Reply as your team (pauses automations for 24 h)"}),sd=h("button","bz-btn","Send");const go=async()=>{if(sd.disabled||!i.value.trim())return;sd.disabled=true;try{await api("POST","/api/crm/chat/send",{id:c.id,text:i.value});show("chats")}catch(x){notice(x.message);sd.disabled=false}};sd.onclick=go;i.onkeydown=ev=>{if(ev.key==="Enter")go()};f.append(i,sd);pane.appendChild(f)}};
+    for(const c of data){const it=h("div","bx-ci");it.dataset.id=c.id;const a=h("span","bx-av",(c.name||"?")[0].toUpperCase());a.style.background=c.channel==="instagram"?"#d6249f":c.channel==="whatsapp"?"#25a35a":"#1877f2";const t=h("div");add(t,h("b",null,c.name||"Contact"),chatChannel(c)&&h("small",null,chatChannel(c)),h("small",null,(A(c.msgs).slice(-1)[0]||{}).t||""));add(it,a,t);it.onclick=()=>open(c,1);list.appendChild(it)}
     open(data.find(c=>c.id===S.chat)||data[0]);if(S.chatOpen&&phone.matches)box.classList.add("mopen");
-    clearInterval(S.chatTimer);const sig=d=>d.map(c=>c.id+":"+A(c.msgs).length+":"+(c.status||"")).join("|");let last=sig(data);
+    clearInterval(S.chatTimer);const sig=d=>d.map(c=>[c.id,c.updatedAt,A(c.msgs).length,c.status,c.lastError].join(":")).join("|");let last=sig(data);
     S.chatTimer=setInterval(async()=>{if(S.view!=="chats"||document.hidden){if(S.view!=="chats")clearInterval(S.chatTimer);return}
       try{const d=A((await api("GET","/api/crm/chats")).chats);if(sig(d)===last)return;last=sig(d);const typing=document.querySelector(".bx-cf input");const txt=typing?typing.value:"";await VIEWS.chats();const ni=document.querySelector(".bx-cf input");if(ni&&txt){ni.value=txt;ni.focus()}}catch(x){}},4000)},
   async automations(){

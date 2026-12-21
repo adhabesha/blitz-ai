@@ -4,6 +4,8 @@
 // Patterns taken from the mobile apps of HubSpot (list tabs, tap-the-stage, quick-action icons, activity timeline),
 // Zoho (header + action buttons + Overview/Details/Related tabs), Bitrix24 (bottom menu, timeline, call from CRM),
 // Pipedrive (offline banner, agenda) and the TeamGram rebuild (floating create button, one-tap lists).
+import {chatChannel,chatNotice} from "./crm_chat.js";
+
 export function phoneApp(X){
   const {h,add,api,icon,S,can,ENT,load,label,money,ago,date,A,mk,stc,ownerName,formEl,nav,show,close,convertLead,modalTask,quick,SECTIONS,nameOf,members,logout}=X;
   document.body.classList.add("mapp-on");
@@ -218,8 +220,8 @@ export function phoneApp(X){
   // ---------------------------------------------------------------- CHATS
   function chats(){
     const scr=screen("Chats");const list=h("div","ma-list2");scr.body.appendChild(list);let data=[];
-    const sig=d=>d.map(c=>c.id+":"+A(c.msgs).length+":"+(c.status||"")).join("|");let last="";
-    const draw=()=>{list.innerHTML="";for(const c of data){const r=h("div","ma-chat"),a=av((c.name||"?"),c.channel==="instagram"?"#d6249f":c.channel==="whatsapp"?"#25a35a":"#1877f2");const lm=A(c.msgs).slice(-1)[0]||{};const m=h("div","ma-cm");add(m,h("b",null,c.name||"Contact"),h("span",null,lm.t||""));const rt=h("div","ma-cr");add(rt,h("small",null,ago(lm.at)),h("em",null,label(c.channel)));add(r,a,m,rt);r.onclick=()=>conversation(c);list.appendChild(r)}
+    const sig=d=>d.map(c=>[c.id,c.updatedAt,A(c.msgs).length,c.status,c.lastError].join(":")).join("|");let last="";
+    const draw=()=>{list.innerHTML="";for(const c of data){const r=h("div","ma-chat"),a=av((c.name||"?"),c.channel==="instagram"?"#d6249f":c.channel==="whatsapp"?"#25a35a":"#1877f2");const lm=A(c.msgs).slice(-1)[0]||{};const m=h("div","ma-cm");add(m,h("b",null,c.name||"Contact"),h("span",null,lm.t||""));const rt=h("div","ma-cr");add(rt,h("small",null,ago(lm.at)),h("em",null,chatChannel(c)||label(c.channel)));add(r,a,m,rt);r.onclick=()=>conversation(c);list.appendChild(r)}
       if(!data.length)list.appendChild(empty("No conversations yet","They appear here as soon as someone messages or comments on a connected Page or Instagram account."))};
     scr.reload=async()=>{try{data=A((await api("GET","/api/crm/chats")).chats);last=sig(data);draw()}catch(x){list.innerHTML="";ER(list,x.message)}};
     const tm=setInterval(async()=>{if(!document.body.contains(scr.root)){clearInterval(tm);return}if(scr.root.hidden||document.hidden)return;try{const d=A((await api("GET","/api/crm/chats")).chats);if(sig(d)!==last){data=d;last=sig(d);draw()}}catch(x){}},5000);
@@ -227,14 +229,15 @@ export function phoneApp(X){
   function conversation(c0){
     let c=c0;const scr=screen(c.name||"Contact",{back:true});scr.root.classList.add("chat");
     const sub=h("small","ma-sub",label(c.channel)+(c.flowName?" · Automation: "+c.flowName:""));scr.title.after(sub);
+    const notice=chatNotice(c,scr.body);
     const msgs=h("div","ma-msgs");scr.body.appendChild(msgs);
-    const draw=()=>{msgs.innerHTML="";if(c.lastError)msgs.appendChild(h("p","ma-err",c.lastError));
+    const draw=()=>{msgs.innerHTML="";notice(c.lastError);
       if(c.status==="human"&&can("leads","e")){const r=h("button","ma-convert","Resume automation");r.type="button";r.onclick=async()=>{try{await api("POST","/api/crm/chat/resume",{id:c.id});toast("Automation resumed");poll()}catch(x){toast(x.message)}};msgs.appendChild(r)}
       for(const x of A(c.msgs)){const b=h("div","ma-b "+x.d);add(b,h("span",null,x.t),h("small",null,ago(x.at)));msgs.appendChild(b)}msgs.scrollTop=msgs.scrollHeight};
     draw();
     if(can("leads","e")){const f=h("form","ma-composer"),i=mk("input",{placeholder:"Reply as your team",autocomplete:"off"}),sd=h("button","ma-send","↑");sd.type="submit";sd.setAttribute("aria-label","Send");add(f,i,sd);scr.root.appendChild(f);
-      f.onsubmit=async ev=>{ev.preventDefault();const t=i.value.trim();if(!t)return;sd.disabled=true;try{await api("POST","/api/crm/chat/send",{id:c.id,text:t});i.value="";await poll()}catch(x){toast(x.message)}sd.disabled=false}}
-    async function poll(){try{const d=A((await api("GET","/api/crm/chats")).chats),n=d.find(x=>x.id===c.id);if(n&&JSON.stringify(n.msgs)!==JSON.stringify(c.msgs)||(n&&n.status!==c.status)){c=n;draw()}}catch(x){}}
+      f.onsubmit=async ev=>{ev.preventDefault();const t=i.value.trim();if(sd.disabled||!t)return;sd.disabled=true;try{await api("POST","/api/crm/chat/send",{id:c.id,text:t});i.value="";notice("");await poll()}catch(x){notice(x.message)}sd.disabled=false}}
+    async function poll(){try{const d=A((await api("GET","/api/crm/chats")).chats),n=d.find(x=>x.id===c.id);if(n&&(JSON.stringify(n.msgs)!==JSON.stringify(c.msgs)||n.status!==c.status||n.lastError!==c.lastError)){c=n;draw()}}catch(x){}}
     const tm=setInterval(()=>{if(!document.body.contains(scr.root)){clearInterval(tm);return}if(!scr.root.hidden&&!document.hidden)poll()},4000);
     push(scr)}
 

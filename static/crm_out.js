@@ -169,7 +169,8 @@ async function obsettings(){
 
 async function waCard(){
   const I=await api("GET","/api/crm/whatsapp"),c=card();c.appendChild(T("3. WhatsApp Business","Cloud API: chats and automations on WhatsApp"));
-  c.appendChild(h("p","bz-mut","Customers who message your WhatsApp Business number appear in Chats, become leads with their phone number, and can trigger Automations (choose WhatsApp only or All channels in the flow). You can only reply within 24 hours of their last message. This needs a WhatsApp Business account in Meta Business Suite; testing works with Meta's free test number."));
+  c.appendChild(h("p","bz-mut","Customers who message your WhatsApp Business number appear in Chats, become leads and can trigger Automations. You can send free-form replies within 24 hours of their last message."));
+  c.appendChild(h("p","bz-mut","Using a test number? In Meta’s WhatsApp API Setup, choose that sender under From. Under To, add the recipient with their country code and complete verification. Then message the test number from that phone."));
   for(const n of A(I.numbers)){const r=h("div","crm-row");r.style.margin="6px 0";const x=h("button","bz-mini","Remove");x.onclick=async()=>{if(confirm("Disconnect this number?")){await api("POST","/api/crm/whatsapp/remove",{id:n.id});show("sources")}};add(r,h("b",null,n.name),h("small","bz-mut"," ID "+n.id),can("integrations","d")?x:null);c.appendChild(r)}
   if(can("integrations","e")){const f=formEl([{k:"phoneId",label:"Phone number ID (Meta > WhatsApp > API setup)"},{k:"token",label:"Permanent access token (system user token)",type:"password"}],{});const b=h("button","bz-btn","Connect number");
     b.onclick=()=>busy(b,async()=>{try{const r=await api("POST","/api/crm/whatsapp/connect",f.get());msg(c,"Connected "+(r.display||"number")+".");setTimeout(()=>show("sources"),1200)}catch(x){msg(c,x.message,1)}});add(c,f,b)}

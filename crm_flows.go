@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"cloud.google.com/go/firestore"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type flowStep struct {
@@ -285,21 +287,42 @@ func (s *server) flowStat(ctx context.Context, wid, fid, key string) {
 	s.crmWS(wid).Collection("flows").Doc(fid).Update(ctx, []firestore.Update{{Path: "stats." + key, Value: firestore.Increment(1)}})
 }
 
+func conversationID(e flowEvent, chn string) string {
+	cid := chn + ":" + e.sender
+	if e.company != "" {
+		return e.company + ":" + e.pageID + ":" + cid
+	}
+	if e.wa {
+		return "whatsapp:" + e.pageID + ":" + e.sender
+	}
+	return cid
+}
+
 // crmFlow handles one incoming DM or comment. It returns nothing; leads are created by the caller.
 func (s *server) crmFlow(ctx context.Context, e flowEvent) {
 	chn := ifs(e.ig, "instagram", "facebook")
 	if e.wa {
 		chn = "whatsapp"
 	}
-	cid := chn + ":" + e.sender
-	if e.company != "" {
-		cid = e.company + ":" + e.pageID + ":" + cid
-	}
-	ref := s.crmWS(e.wid).Collection("convos").Doc(cid)
+	convos := s.crmWS(e.wid).Collection("convos")
+	ref := convos.Doc(conversationID(e, chn))
 	cv := map[string]any{}
 	existed := false
 	if d, err := ref.Get(ctx); err == nil {
 		cv, existed = d.Data(), true
+	} else if status.Code(err) != codes.NotFound {
+		return
+	} else if e.wa && e.company == "" {
+		// Keep the old thread only for its original business number. A test
+		// number and a registered number can both hear from the same person.
+		legacy := convos.Doc("whatsapp:" + e.sender)
+		if old, err := legacy.Get(ctx); err == nil {
+			if sv(old.Data(), "pageId") == e.pageID {
+				ref, cv, existed = legacy, old.Data(), true
+			}
+		} else if status.Code(err) != codes.NotFound {
+			return
+		}
 	}
 	if e.mid != "" && sv(cv, "lastMid") == e.mid {
 		return
@@ -390,14 +413,21 @@ func (s *server) crmFlow(ctx context.Context, e flowEvent) {
 
 func timeOf(v any) time.Time { t, _ := v.(time.Time); return t }
 
+func flowSendFailed(cv map[string]any, err error) {
+	msg := ctext(err.Error(), 250)
+	if sv(cv, "channel") != "whatsapp" {
+		msg = "Message failed: " + msg
+	}
+	cv["lastError"], cv["status"] = msg, "error"
+}
+
 func (s *server) flowRun(ctx context.Context, e flowEvent, cv map[string]any, name string, steps []any, from int, commentID string) {
 	delete(cv, "awaiting")
 	for i := from; i < len(steps); i++ {
 		st, _ := steps[i].(map[string]any)
 		txt := fillVars(sv(st, "text"), name)
 		if err := sendDM(ctx, e.tok, e.pageID, e.ig, e.sender, commentID, txt, sv(st, "btnTitle"), sv(st, "btnUrl")); err != nil {
-			cv["lastError"] = "Message failed: " + ctext(err.Error(), 250)
-			cv["status"] = "error"
+			flowSendFailed(cv, err)
 			return
 		}
 		delete(cv, "lastError")
@@ -430,7 +460,12 @@ func (s *server) flowAnswer(ctx context.Context, e flowEvent, cv map[string]any,
 		}
 	}
 	if bad != "" {
-		sendDM(ctx, e.tok, e.pageID, e.ig, e.sender, "", bad, "", "")
+		if err := sendDM(ctx, e.tok, e.pageID, e.ig, e.sender, "", bad, "", ""); err != nil {
+			flowSendFailed(cv, err)
+			return
+		}
+		delete(cv, "lastError")
+		cv["status"] = "open"
 		logMsg(cv, "out", bad)
 		return
 	}
@@ -501,6 +536,9 @@ func (s *server) crmChats(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		x["id"] = d.Ref.ID
+		if sv(x, "channel") == "whatsapp" && sv(x, "lastError") != "" {
+			x["lastError"] = waChatError(x)
+		}
 		delete(x, "lastMid")
 		delete(x, "lastCid")
 		out = append(out, x)
@@ -539,12 +577,17 @@ func (s *server) crmChatSend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := sendDM(c.ctx, tok, sv(cv, "pageId"), sv(cv, "channel") == "instagram", sv(cv, "senderId"), "", clip(text, 900), "", ""); err != nil {
+		if sv(cv, "channel") == "whatsapp" {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
 		http.Error(w, "Not sent: "+ctext(err.Error(), 250)+" (Meta only allows replies within 24 hours of their last message.)", 502)
 		return
 	}
 	logMsg(cv, "out", text)
 	cv["status"], cv["humanAt"], cv["updatedAt"], cv["lastOutAt"] = "human", time.Now(), time.Now(), time.Now()
 	delete(cv, "awaiting")
+	delete(cv, "lastError")
 	ref.Set(c.ctx, cv)
 	jsonOut(w, map[string]bool{"ok": true})
 }

@@ -65,6 +65,10 @@ body.rc{--rw:68px}
 .crm-code{font-family:ui-monospace,Consolas,monospace;font-size:12px;word-break:break-all;background:var(--field);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
 .crm-msg{font-size:13px;color:var(--mut);margin:8px 0}.crm-msg.err{color:var(--bad)}
 /* chats */
+.crm-chat-notice{flex:none;max-height:32vh;overflow:auto;overflow-wrap:anywhere;font-size:14px;line-height:1.45;background:var(--field);border-left:3px solid var(--bad);padding:10px 14px;color:var(--ink)}
+.crm-chat-notice div{font-variant-numeric:tabular-nums;font-size:13px;margin-top:4px}
+.crm-chat-notice a{display:inline-block;color:inherit;text-decoration:underline;font-weight:600;padding:5px 0}
+.crm-chat-notice[hidden]{display:none}
 .bx-chat{display:grid;grid-template-columns:300px minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:0;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--card2);height:calc(100vh - 210px);min-height:420px}
 .bx-cl{min-height:0;overflow:auto;border-right:1px solid var(--line)}.bx-ci{padding:11px 14px;border-bottom:1px solid var(--line);cursor:pointer;display:flex;gap:10px;align-items:center}.bx-ci:hover,.bx-ci.on{background:var(--field)}.bx-ci small{color:var(--mut);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:190px}
 .bx-ct{display:flex;flex-direction:column;min-width:0;min-height:0;height:100%;overflow:hidden}.bx-ct>.bx-ph{flex:none}.bx-cm{flex:1 1 auto;min-height:0;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:8px}

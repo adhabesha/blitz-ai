@@ -22,6 +22,7 @@ async function respond(route){
   const js=body=>route.fulfill({body,contentType:"application/javascript"});
   const json=data=>route.fulfill({json:data});
   if(p.includes("firebase")&&p.endsWith(".js"))return js(firebase);
+  if(p.endsWith("/chart.umd.min.js"))return js("window.Chart=class{destroy(){}}");
   if(origin!=="https://ficx.test")return route.fulfill({body:""});
   if(p==="/dashboard"||p==="/crm"){
     const body=(await readFile("templates"+p+".html","utf8")).replace(/\{\{\.\w+\}\}/g,'"fixture"');
@@ -61,6 +62,7 @@ async function respond(route){
     return json({campaign,from:q.get("from"),to:q.get("to"),currency:"USD",total,ads:[{...total,id:"654321",name:"Ad A"}]});
   }
   if(p==="/api/crm/me")return json({state:"ok",workspace:{name:"Test"},me:{uid:"test",role:"owner"},perms:{leads:"vcex",integrations:"vce",reports:"v"},leadStatus:["new","qualified"]});
+  if(p==="/api/crm/dashboard")return json({kpis:{revenue:0,won:0,winRate:0,pipeline:0,forecast:0,leads:0,leadConv:0,avgDeal:0,tasksOpen:0,tasksOverdue:0}});
   if(p==="/api/crm/list")return json({items:[
     {id:"l1",name:"Matched lead",campaignId:campaign.id,status:"qualified",createdAt:at},
     {id:"l2",name:"Other campaign",campaignId:"987654",status:"new",createdAt:at}
@@ -283,6 +285,45 @@ try{
   await page.waitForTimeout(500);
   await page.goto("https://ficx.test/crm?an=runadsgen");
   await page.frameLocator("#anframe").locator(".rg-steps").waitFor();
+
+  for(const mobile of [false,true]){
+    const chat={id:"wa-test",name:"Sample contact",senderId:"15550123456",pageId:"123456789",channel:"whatsapp",status:"error",
+      lastError:"WhatsApp rejected this recipient (131030). Add and verify the recipient in Meta’s WhatsApp API Setup.",
+      msgs:[{d:"in",t:"Test message",at}]};
+    let attempts=0;
+    await page.route("**/api/crm/chats",r=>r.fulfill({json:{chats:[chat]}}));
+    await page.route("**/api/crm/chat/send",r=>{
+      const {id,text}=r.request().postDataJSON();
+      assert.equal(id,chat.id);
+      assert.equal(text,"Test reply");
+      if(++attempts===1)return r.fulfill({status:502,body:"WhatsApp rejected this recipient (131030). Verify in Meta."});
+      chat.status="human";delete chat.lastError;
+      chat.msgs.push({d:"out",t:text,at});
+      return r.fulfill({json:{ok:true}});
+    });
+    await page.goto("about:blank");
+    await page.setViewportSize({width:mobile?390:1100,height:844});
+    await page.goto("https://ficx.test/crm");
+    await page.locator('[data-k="chats"]:visible').click();
+    await page.getByText("WhatsApp · ID …6789",{exact:true}).click();
+    const notice=page.locator(".crm-chat-notice");
+    await notice.getByText("To · +15550123456").waitFor();
+    assert.match(await notice.innerText(),/Phone Number ID 123456789/);
+    assert.equal(await notice.getByRole("link").getAttribute("href"),"https://developers.facebook.com/apps/");
+    assert(await notice.evaluate(e=>e.scrollWidth<=e.clientWidth));
+    const reply=page.getByPlaceholder(/Reply as your team/);
+    await reply.fill("Test reply");
+    await reply.press("Enter");
+    await notice.filter({hasText:"Verify in Meta"}).waitFor();
+    assert.equal(await reply.inputValue(),"Test reply");
+    await reply.press("Enter");
+    await page.getByText("Test reply",{exact:true}).first().waitFor();
+    assert.equal(await page.locator(".crm-chat-notice:visible").count(),0);
+    assert.equal(attempts,2);
+    await page.unroute("**/api/crm/chats");
+    await page.unroute("**/api/crm/chat/send");
+  }
+  console.log("Verified WhatsApp test sender guidance, draft retention and reply recovery on desktop and mobile.");
   assert.deepEqual(errors,[]);
   console.log("Passed desktop and mobile campaign flow, company isolation and spending checks.");
 }catch(e){
