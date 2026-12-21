@@ -165,7 +165,12 @@ func (s *server) accessToken(ctx context.Context, uid string) (string, error) {
 		"client_secret": {env("GOOGLE_CLIENT_SECRET")},
 		"grant_type":    {"refresh_token"},
 	}
-	resp, err := http.PostForm("https://oauth2.googleapis.com/token", form)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://oauth2.googleapis.com/token", strings.NewReader(form.Encode()))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return "", err
 	}

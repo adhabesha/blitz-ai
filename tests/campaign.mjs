@@ -7,6 +7,10 @@ const company={id:"company-1",name:"Sample Studio",website:"https://company.test
 const account={id:"act_123456",name:"Example Ads",currency:"USD"};
 const campaign={id:"123456789",name:"Spring trial",objective:"TRAFFIC",effective_status:"PAUSED"};
 const pages=new Map(),errors=[],requests=[];
+const plan={
+  summary:"Plan ready",split:{meta:300},
+  weeks:[1,2,3,4].map(week=>({week,title:"Test week "+week,steps:[{id:"verify",title:"Check the campaign"}]}))
+};
 const firebase=`
 export const initializeApp=x=>x,signOut=async()=>{};
 const user={uid:"tester",displayName:"Sample",getIdToken:async()=>"fixture"};
@@ -32,7 +36,7 @@ async function respond(route){
   if(p==="/api/workspace")return json({companies:[company],mode:"hybrid"});
   if(p==="/api/reports"||p==="/api/publish/scheduled")return json([]);
   if(p==="/api/social/status")return json({providers:{facebook:{connected:true}}});
-  if(p==="/api/rag/context")return json({accounts:[{id:"facebook",name:"Facebook",connected:true,status:"ok"}]});
+  if(p==="/api/rag/context")return json({accounts:[{id:"facebook",name:"Facebook",connected:true,status:"ok",handle:"Sample Page"}]});
   if(p==="/api/rag/state"){
     if(q.get("list"))return json({items:[...pages.keys()].map(id=>({id}))});
     const key=q.get("id");
@@ -43,7 +47,7 @@ async function respond(route){
     }
     return json(pages.get(key)||{state:null,revision:0});
   }
-  if(p==="/api/rag/plan")return json({result:{summary:"Plan ready",split:{meta:300},weeks:[]}});
+  if(p==="/api/rag/plan")return json({result:plan});
   if(p==="/api/rag/script")return json({script:{title:"A test title",primaryText:"A test message"},searched:true});
   if(p==="/api/adcreative")return json({concepts:[{adCopy:{headline:"Try it",primary:"Book a demo",description:"Today"}}]});
   if(p==="/api/ads/accounts")return json({accounts:[account],maxDaily:20});
@@ -85,13 +89,67 @@ try{
   await page.goto("https://ficx.test/dashboard");
   await page.locator('[data-kind="runadsgen"]').click();
   await expectText("Use for ads");
+  assert(!((await root.innerText()).includes("undefined")));
   await root.getByLabel("Campaign name or offer").fill(campaign.name);
   await root.getByLabel("Monthly ad budget").fill("300");
   await root.getByLabel("Countries").fill("US");
   await root.locator("#rg-ack").check();
   await click("Analyze and build my 4-week plan");
   await expectText("Plan ready");
-  await step(2);await click("Tracking links");
+  await page.setViewportSize({width:390,height:844});
+  await click("Campaign brief");
+  await root.getByLabel("Monthly planning limit").fill("300");
+  await root.getByLabel("Who should see it?").fill("Business owners");
+  await root.locator("#rg-ack").check();
+  const retry=()=>click("Re-analyze with these inputs");
+  const next=root.getByRole("button",{name:"Next · Set up →"});
+  async function holdAnalysis(){
+    const {promise,resolve}=Promise.withResolvers();
+    await page.route("**/api/rag/plan",resolve,{times:1});
+    await retry();
+    await expectText("Building your four-week plan");
+    assert(await next.isDisabled());
+    assert(await root.getByRole("button",{name:"Strategy & weeks"}).isDisabled());
+    assert(await root.getByLabel("Saved campaigns").isDisabled());
+    return promise;
+  }
+  const canceled=await holdAnalysis();
+  await click("Cancel analysis");
+  assert(await root.locator("#rg-ack").isChecked());
+  assert.equal(await root.getByLabel("Who should see it?").inputValue(),"Business owners");
+  await click("View saved plan");
+  await expectText("Plan ready");
+  await click("Campaign brief");
+  await root.locator("#rg-ack").check();
+  await page.clock.install();
+  const timedOut=await holdAnalysis();
+  await page.clock.fastForward(66000);
+  await expectText("The request timed out");
+  assert(await next.isEnabled());
+  assert(await root.locator("#rg-ack").isChecked());
+  const incomplete=await holdAnalysis();
+  await incomplete.fulfill({json:{result:{weeks:[]}}});
+  await expectText("incomplete plan");
+  await click("View saved plan");
+  await expectText("Plan ready");
+  await click("Campaign brief");
+  await root.locator("#rg-ack").check();
+  const route=await holdAnalysis();
+  assert.equal(route.request().postDataJSON().brief.audience,"Business owners");
+  await route.fulfill({json:{result:{...plan,summary:"Updated strategy",channels:{meta:"Test"},risks:"Check access"}}});
+  await expectText("Updated strategy");
+  for(const stale of [canceled,timedOut])await stale.fulfill({json:{result:{...plan,summary:"Late reply"}}});
+  await expectText("Updated strategy");
+  assert(await root.getByText("Updated strategy").evaluate(el=>el.getBoundingClientRect().top<innerHeight));
+  assert.equal(await root.getByRole("alert").count(),0);
+  assert.equal(await root.getByText("Wait for the current analysis to finish.").count(),0);
+  assert.equal(await root.locator(".rg-phase").count(),4);
+  assert.equal(await root.locator(".rg-sub .selected").innerText(),"Strategy & weeks");
+  assert(!requests.some(([p])=>p==="/api/ads/launch"||p==="/api/ads/action"||p==="/api/publish"));
+  await next.click();
+  await expectText("Setup guide ·");
+  await page.setViewportSize({width:1370,height:920});
+  await click("Tracking links");
   await expectText("Campaign link");
   assert.match(await root.locator(".rg-copy textarea").inputValue(),/ref=demo&.*utm_campaign=/);
   await root.getByLabel("Destination",{exact:true}).selectOption("form");
@@ -124,6 +182,24 @@ try{
   await page.waitForFunction(()=>Array.from(document.querySelectorAll(".rg-tool textarea")).some(e=>e.value.includes("Verified test creative")));
   await click("+ New campaign");await root.getByLabel("Campaign name or offer").waitFor();
   assert.equal(await root.getByLabel("Campaign name or offer").inputValue(),"");
+  await page.setViewportSize({width:390,height:844});
+  await root.getByLabel("Campaign name or offer").fill("Software demos");
+  await root.getByLabel("Currency").selectOption("AED");
+  await root.getByLabel("Monthly ad budget").fill("350");
+  await root.getByLabel("Monthly planning limit").fill("300");
+  await root.getByLabel("Countries").fill("AE");
+  await root.getByLabel("Who should see it?").fill("Business owners");
+  await root.getByLabel("LinkedIn Ads",{exact:false}).check();
+  await root.getByLabel("Google Search ads",{exact:false}).check();
+  await root.locator("#rg-ack").check();
+  await page.route("**/api/rag/plan",r=>r.fulfill({status:503,body:"AI unavailable."}),{times:1});
+  await click("Analyze and build my 4-week plan");
+  await expectText("AI unavailable.");
+  await click("Build a starter plan without AI");
+  await expectText("Starter plan for Software demos");
+  assert.equal(await root.locator(".rg-phase").count(),4);
+  assert.equal(await root.locator(".rg-table tr td:nth-child(2)").allTextContents().then(values=>values.join(",")),"AED 100,AED 100,AED 100");
+  await next.click();await expectText("Setup guide ·");
   await root.getByLabel("Saved campaigns").selectOption("state");
   await expectText("Build on a winning ad");
   await page.setViewportSize({width:390,height:844});
@@ -133,7 +209,7 @@ try{
     const overflow=await root.evaluate(e=>e.scrollWidth-e.clientWidth);
     assert(overflow<=2,"Overflow in stage "+i+" by "+overflow+"px");
   }
-  for(const p of ["/api/ads/launch","/api/publish","/api/rag/state","/api/rag/performance","/api/crm/list"]){
+  for(const p of ["/api/ads/launch","/api/publish","/api/rag/state","/api/rag/plan","/api/rag/performance","/api/crm/list"]){
     const relevant=requests.filter(([path])=>path===p);
     assert(relevant.length&&relevant.every(([,method,c])=>c===company.id),"Company scope missing on "+p);
   }

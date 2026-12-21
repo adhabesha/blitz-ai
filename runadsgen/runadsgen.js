@@ -2,13 +2,13 @@ import {pageBuilder} from "./page-editor.js";
 import {addPageStats} from "./page-stats.js";
 import {api,copy} from "/static/ui.js";
 import {activeCompany,coId} from "/static/workspace.js";
-import {linksPanel,setupGuide,launchHelp,checklist} from "./guide.js";
+import {linksPanel,setupGuide,launchHelp,checklist,starterPlan} from "./guide.js";
 import {performancePanel,crmSummary,weeklySummary} from "./results.js";
 const $ = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
 const add = (p, ...k) => { for (const x of k) if (x) p.appendChild(x); return p; };
 const num = v => { const n = parseFloat(String(v).replace(/,/g, "")); return isFinite(n) ? n : 0; };
 
-let ov,ctx,state,auth,err="",busy="",scriptBusy=false;
+let ov,ctx,state,auth,err="",busy=null;
 const ui = { open: new Set(["f", "1"]), entry: { week: 1, channel: "", days: 7 } };
 const fresh = () => ({ v: 1, brief: { name: "", url: "", goal: "leads", audience: "", countries: "", currency: "USD", budget: 0, cap: 0, target: 0, title: "", text: "", notes: "", picked: {}, manual: {} }, plan: null, weeks: [], phases: [], done: {}, actuals: [], evals: [], script: null, scriptIn: { platform: "meta", seconds: 30, style: "" } });
 
@@ -67,7 +67,7 @@ function accountsCard() {
     const row = $("div", "rg-row"), left = $("div"), right = $("div", "rg-btns");
     add(left, add($("div"), $("span", "rg-chip " + (a.status === "ok" ? "ok" : a.status === "warn" ? "warn" : "fail"), a.connected ? "Connected" : "Not connected"), $("b", null, a.name)));
     let d = a.detail || "";
-    if (a.handle) d = a.handle + " · " + a.followers + " followers · " + a.posts30 + " posts in 30 days · avg " + a.avgLikes + " likes, " + a.avgComments + " comments" + (a.avgViews ? ", " + a.avgViews + " views" : "");
+    if (a.handle) d = a.handle + " · " + (a.followers ?? 0) + " followers · " + (a.posts30 ?? 0) + " posts in 30 days · avg " + (a.avgLikes ?? 0) + " likes, " + (a.avgComments ?? 0) + " comments" + (a.avgViews ? ", " + a.avgViews + " views" : "");
     add(left, $("div", "rg-mut", d));
     if (a.connected && CH[a.id]) {
       const l = $("label", "rg-chk"), cb = $("input"); cb.type = "checkbox"; cb.checked = state.brief.picked[a.id] !== false;
@@ -97,38 +97,87 @@ function briefCard() {
   add(c, g2, field("Anything else Ficx should know", inp("notes", "offer, deadline, what you already tried…", "text", b, true)));
   const bar = $("div", "rg-btns"); bar.style.marginTop = "10px";
   const ok = $("label", "rg-chk"), cb = $("input"); cb.type = "checkbox"; cb.id = "rg-ack"; add(ok, cb, $("span", null, "Create a plan only. Launch and spending require separate actions."));
-  const go = btn(state.plan ? "Re-analyze with these inputs" : "Analyze and build my 4-week plan", "pri", async () => {
+  function build(starter) {
     if (!cb.checked) return problem("Confirm you want to generate a plan.");
-    if (!b.name || !(b.budget > 0)) { err = "Say what you are advertising and set a monthly budget."; return render(); }
+    if (!b.name || !(b.budget > 0)) return problem("Say what you are advertising and set a monthly budget.");
+    if (!channels().length) return problem("Tick at least one connected account or channel above.");
     if (!(b.cap > 0)) b.cap = b.budget;
-    if (!channels().length) { err = "Tick at least one connected account or channel above."; return render(); }
-    await runPlan("analyze");
-  });
-  go.disabled = !!busy; add(bar, ok, go); add(c, bar);
+    if (!starter) return runPlan("analyze");
+    if (state.plan && !confirm("Replace the existing strategy and weekly plan with a template based on your brief?")) return;
+    setPlan(starterPlan(briefPayload(),state.tracking.destination));
+    go("brief","plan");
+  }
+  add(bar, ok, btn(state.plan ? "Re-analyze with these inputs" : "Analyze and build my 4-week plan", "pri", () => build(false)));
+  if(state.plan)add(bar,btn("View saved plan","",()=>go("brief","plan")));
+  if(err)add(bar,btn("Build a starter plan without AI","",()=>build(true)));
+  add(c, bar);
   return c;
 }
 function briefPayload() { const b = state.brief; return { name: b.name, url: b.url, goal: b.goal, audience: b.audience, countries: b.countries, currency: b.currency, budget: b.budget, cap: b.cap, target: b.target, title: b.title, text: b.text, notes: "Destination: "+state.tracking.destination+". "+b.notes, channels: channels() }; }
 
-async function runPlan(stage, week) {
-  err = ""; busy = stage === "analyze" ? "Analyzing your inputs and accounts…" : stage === "evaluate" ? "Evaluating your numbers…" : "Building days 31 to 90…"; render();
+// Bound the entire wait, including sign-in, and ignore late replies after cancellation.
+async function runAnalysis(path, payload, message, apply) {
+  if (busy) return;
+  const controller = new AbortController(), {signal} = controller;
+  const confirmed = ov.querySelector("#rg-ack")?.checked;
+  const seconds = path === "/api/rag/script" ? 90 : 65;
+  const timer = setTimeout(() => controller.abort(new Error("The request timed out. Your inputs are still here. Please try again.")), seconds * 1000);
+  const stopped = new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), {once:true}));
+  busy = {message, seconds, cancel: () => controller.abort()};
+  err = "";
   try {
-    const r = await api("POST", "/api/rag/plan", { stage, brief: briefPayload(), plan: { summary: state.plan && state.plan.summary, weeks: state.weeks, phases: state.phases }, actuals: state.actuals, week: week || 0 });
-    const res = r.result; ctx = r.accounts || ctx;
+    render();
+    ov.querySelector(".rg-progress").scrollIntoView({block:"center"});
+    const r = await Promise.race([api("POST", path, payload, signal), stopped]);
+    apply(r);
+    save();
+  } catch (e) {
+    if (e.name !== "AbortError") {
+      err = e.message || "Analysis failed. Please try again.";
+      if (confirmed) err += " You can also build a starter plan without AI below.";
+    }
+  } finally {
+    clearTimeout(timer);
+    busy = null;
+    render();
+    const ack = ov.querySelector("#rg-ack");
+    if (ack && confirmed) ack.checked = true;
+    if (err) problem(err);
+    else ov.scrollIntoView({block:"start"});
+  }
+}
+
+function setPlan(res) {
+  if (!Array.isArray(res?.weeks) || res.weeks.length !== 4 || res.weeks.some(w => !Array.isArray(w?.steps) || !w.steps.length)) {
+    throw Error("The analysis returned an incomplete plan. Your brief is unchanged. Please try again.");
+  }
+  state.plan = res;
+  state.weeks = res.weeks.map((w, i) => ({ ...w, week: w.week || i + 1 }));
+  state.phases = []; state.evals = []; delete state.ninety;
+  if (!state.brief.target && res.target?.costPerResult) state.brief.target = Math.round(res.target.costPerResult * 100) / 100;
+  tab=state.tab="brief";view=state.view="plan";
+}
+
+function runPlan(stage, week) {
+  const message = stage === "analyze" ? "Building your four-week plan…" : stage === "evaluate" ? "Evaluating your numbers…" : "Building days 31 to 90…";
+  const payload = {stage, brief: briefPayload(), actuals: state.actuals, week: week || 0};
+  if (stage !== "analyze") payload.plan = {summary: state.plan?.summary, weeks: state.weeks, phases: state.phases};
+  return runAnalysis("/api/rag/plan", payload, message, r => {
+    const res = r.result;
     if (stage === "analyze") {
-      state.plan = res; state.weeks = (res.weeks || []).map((w, i) => ({ ...w, week: w.week || i + 1 })); state.phases = []; state.evals = [];
-      if (!state.brief.target && res.target && res.target.costPerResult) state.brief.target = Math.round(res.target.costPerResult * 100) / 100;
+      setPlan(res);
     } else if (stage === "evaluate") {
       state.evals.push({ at: new Date().toISOString(), week, ...res });
       if (res.nextWeek && res.nextWeek.steps) state.weeks = state.weeks.filter(w => !(w.week === res.nextWeek.week && w.adjusted)).concat([{ ...res.nextWeek, adjusted: true }]);
       if (res.newTarget > 0 && !state.brief.target) state.brief.target = res.newTarget;
     } else { state.phases = res.phases || []; state.ninety = res; }
-    if(stage==="analyze"){tab=state.tab="brief";view=state.view="plan"}
-    save();
-  } catch (e) { err = e.message; }
-  busy = ""; render();
+    if (r.accounts) ctx = r.accounts;
+  });
 }
 
 // ---- plan display ----
+// A model may omit a list or return a single value. Keep the plan navigable.
+const planList = value => Array.isArray(value) ? value.filter(Boolean) : [];
 function needChip(n) {
   if (!n || n === "none") return null;
   if (n === "linkedin") return $("span", "rg-chip open", "LinkedIn: you confirm");
@@ -145,7 +194,7 @@ function stepCard(s, pre) {
   const body = $("div", "rg-sb"); body.hidden = !ui.open.has(id);
   h.onclick = () => { ui.open.has(id) ? ui.open.delete(id) : ui.open.add(id); body.hidden = !ui.open.has(id); };
   if (s.how) add(body, $("div", "rg-pre", s.how));
-  const needs = (s.needs || []).map(n => (n === "meta" ? "facebook" : n));
+  const needs = planList(s.needs).map(n => (n === "meta" ? "facebook" : n));
   needs.forEach(n => { const ch = needChip(n); if (ch) add(body, ch); });
   const bar = $("div", "rg-btns"); bar.style.marginTop = "8px";
   if (s.link && /^https:\/\//.test(s.link)) add(bar, link(s.link, "Open link"));
@@ -153,12 +202,13 @@ function stepCard(s, pre) {
   add(body, bar); add(card, h, body); return card;
 }
 function weekBlock(w, pre, label) {
-  const steps = w.steps || [], dn = steps.filter(s => state.done[pre + (s.id || s.title)]).length;
+  const steps = planList(w.steps), dn = steps.filter(s => state.done[pre + (s.id || s.title)]).length;
   const d = $("details", "rg-phase"); const key = pre + "open"; if (ui.open.has(key)) d.open = true; d.ontoggle = () => { d.open ? ui.open.add(key) : ui.open.delete(key); };
   add(d, $("summary", null, (label || ("Week " + w.week)) + (w.title ? " · " + w.title : "") + "  ·  " + dn + "/" + steps.length));
   if (w.goal) add(d, $("p", "rg-mut", w.goal));
   steps.forEach(s => add(d, stepCard(s, pre)));
-  if ((w.kpis || []).length) add(d, $("div", "rg-pre", "Targets: " + w.kpis.map(k => k.name + " " + k.target).join(" · ")));
+  const kpis = planList(w.kpis);
+  if (kpis.length) add(d, $("div", "rg-pre", "Targets: " + kpis.map(k => k.name + " " + k.target).join(" · ")));
   if (w.decision) add(d, $("div", "rg-stop", w.decision));
   return add($("div", "rg-card"), d);
 }
@@ -168,17 +218,20 @@ function planCard() {
   if (p.summary) add(c, $("div", "rg-pre", p.summary));
   if (p.audience) {
     add(c, $("b", null, "Audience: "), $("span", null, p.audience.primary || ""));
-    if ((p.audience.targeting || []).length) { const u = $("ul", "rg-ul"); p.audience.targeting.forEach(t => add(u, $("li", null, t))); add(c, u); }
+    const targeting = planList(p.audience.targeting);
+    if (targeting.length) { const u = $("ul", "rg-ul"); targeting.forEach(t => add(u, $("li", null, t))); add(c, u); }
   }
   const t = $("table", "rg-table"), hr = $("tr"); ["Channel", "Monthly", "Per day", "Why"].forEach(x => add(hr, $("th", null, x))); add(t, hr);
-  Object.keys(p.split || {}).forEach(k => { const r = $("tr"), why = (p.channels || []).find(x => x.id === k); add(r, $("td", null, k), $("td", null, cur + " " + Number(p.split[k]).toLocaleString("en-US")), $("td", null, p.dailyBudget && p.dailyBudget[k] ? cur + " " + p.dailyBudget[k] : "-"), $("td", null, why ? why.why : "")); add(t, r); });
+  const channelInfo = planList(p.channels);
+  Object.keys(p.split || {}).forEach(k => { const r = $("tr"), why = channelInfo.find(x => x.id === k); add(r, $("td", null, k), $("td", null, cur + " " + Number(p.split[k]).toLocaleString("en-US")), $("td", null, p.dailyBudget && p.dailyBudget[k] ? cur + " " + p.dailyBudget[k] : "-"), $("td", null, why ? why.why : "")); add(t, r); });
   add(c, t);
   if (p.monthlyBudget && state.brief.cap && p.monthlyBudget < state.brief.budget) add(c, $("p", "rg-mut", "Your planned budget was capped at " + cur + " " + p.monthlyBudget + " by the cap you approved."));
   if (p.target && p.target.explain) add(c, $("p", "rg-mut", "Target cost per result: " + (state.brief.target || "") + ". " + p.target.explain));
-  if ((p.risks || []).length) { add(c, $("b", null, "Risks")); const u = $("ul", "rg-ul"); p.risks.forEach(r => add(u, $("li", null, r))); add(c, u); }
-  if ((p.adIdeas || []).length) {
+  const risks = planList(p.risks), ideas = planList(p.adIdeas);
+  if (risks.length) { add(c, $("b", null, "Risks")); const u = $("ul", "rg-ul"); risks.forEach(r => add(u, $("li", null, r))); add(c, u); }
+  if (ideas.length) {
     add(c, $("b", null, "Ad ideas"));
-    p.adIdeas.forEach(a => { const row = $("div", "rg-rec"); add(row, $("b", null, a.title || ""), $("div", "rg-mut", (a.description || "") + (a.hook ? " · Hook: " + a.hook : "")));
+    ideas.forEach(a => { const row = $("div", "rg-rec"); add(row, $("b", null, a.title || ""), $("div", "rg-mut", (a.description || "") + (a.hook ? " · Hook: " + a.hook : "")));
       add(row, btn("Write a script for this idea", "", () => { state.brief.title = a.title || state.brief.title; state.brief.text = a.description || state.brief.text; go("create","script"); })); add(c, row); });
   }
   return c;
@@ -252,13 +305,12 @@ function scriptCard() {
   const t = field("Title (your words)", inp("title", "your ad title")), d = field("Description (your words)", inp("text", "your ad description", "text", state.brief, true));
   add(c, t, d);
   const bar = $("div", "rg-btns"); bar.style.marginTop = "8px";
-  const research = btn(scriptBusy ? "Researching…" : "Research top ads and write the script", "pri", async () => {
+  const research = btn("Research top ads and write the script", "pri", () => {
     if (!state.brief.name && !state.brief.title && !state.brief.text) { err = "Add what you are advertising, a title or a description first."; return render(); }
-    scriptBusy = true; err = ""; render();
-    try { const r = await api("POST", "/api/rag/script", { platform: si.platform, brief: briefPayload(), title: state.brief.title, description: state.brief.text, seconds: num(si.seconds) || 30, style: si.style || "" }); state.script = r; save(); }
-    catch (e) { err = e.message; } scriptBusy = false; render();
+    const payload = {platform: si.platform, brief: briefPayload(), title: state.brief.title, description: state.brief.text, seconds: num(si.seconds) || 30, style: si.style || ""};
+    runAnalysis("/api/rag/script", payload, "Researching ads and writing your script…", r => { state.script = r; });
   });
-  research.disabled = scriptBusy; add(bar, research); add(c, bar);
+  add(bar, research); add(c, bar);
   const r = state.script; if (!r) return c;
   const s = r.script || {}, rs = r.research || {};
   if (!r.searched) add(c, $("div", "rg-stop", "Live web search was not available, so the research below is general knowledge, not a fresh search."));
@@ -332,7 +384,7 @@ async function flush(){
 }
 function token(){return Array.from(crypto.getRandomValues(new Uint8Array(12)),n=>n.toString(16).padStart(2,"0")).join("")}
 async function selectProject(id,isNew=false){
-  if(loading||busy||scriptBusy||jobs){problem("Wait for the current operation to finish.");return}
+  if(loading||busy||jobs){problem("Wait for the current operation to finish.");return}
   if(!exitEditor())return;
   loading=true;
   if(!await flush()){loading=false;return}
@@ -362,8 +414,7 @@ async function selectProject(id,isNew=false){
   }catch(e){loading=false;ov.replaceChildren($("p","rg-stop",e.message),btn("Retry","",()=>selectProject(id,isNew)))}
 }
 function go(next,sub,refill=false,lead=""){
-  if(loading||!state)return;
-  if(busy||scriptBusy)return problem("Wait for the current analysis to finish.");
+  if(loading||!state||busy)return;
   if(!exitEditor())return;
   tab=next;view=sub||subviews[next][0][0];focusLead=lead;
   state.tab=tab;state.view=view;err="";
@@ -455,7 +506,7 @@ function fillTool(m,kind){
 }
 function lock(on){
   jobs=Math.max(0,jobs+(on?1:-1));
-  for(const n of ov.querySelectorAll(".rg-head select,.rg-head button:not(.rg-save)"))n.disabled=!!(jobs||scriptBusy||busy);
+  for(const n of ov.querySelectorAll(".rg-head select,.rg-head button:not(.rg-save)"))n.disabled=!!(jobs||busy);
 }
 function nativeTool(kind){
   const c=card(({ideas:"Build on a winning ad",post:"Publish to all",paid:"Run ads · Meta"})[kind],
@@ -526,7 +577,7 @@ function render(){
   const pick=chooser(projects.map(p=>[p.id,p.id===project?state.brief.name||"Untitled campaign":p.name||"Saved campaign"]),project,id=>{
     pick.value=project;selectProject(id);
   },"Saved campaigns");
-  pick.disabled=!!(busy||scriptBusy||jobs);
+  pick.disabled=!!(busy||jobs);
   const create=btn("+ New campaign","",()=>selectProject(token(),true));create.disabled=pick.disabled;
   const status=btn(saving,"rg-save",flush);status.title="Save changes";
   add(head,identity,row(pick,create,status));add(w,head);
@@ -544,8 +595,13 @@ function render(){
   }
   const warning=$("div","rg-stop rg-error",err);warning.hidden=!err;warning.setAttribute("role","alert");
   add(w,steps,sub,warning);
-  if(busy)add(w,$("p","rg-mut",busy));
-  if(view==="brief"){
+  if(busy){
+    const progress=card(busy.message,"This can take up to "+busy.seconds+" seconds. You can cancel and keep your inputs.");
+    progress.classList.add("rg-progress");
+    progress.querySelector("h3").setAttribute("role","status");
+    add(progress,$("progress"),btn("Cancel analysis","",busy.cancel));
+    add(w,progress);
+  }else if(view==="brief"){
     const accounts=accountsCard();add(accounts,row(btn("Refresh connections","",refreshCtx),btn("Connect WhatsApp","",()=>go("setup","whatsapp")),btn("Check access","",()=>go("setup","test"))));
     add(w,accounts,briefCard());
   }else if(view==="plan"){
@@ -572,13 +628,15 @@ function render(){
   if(i)add(footer,btn("← "+stages[i-1][1],"",()=>go(stages[i-1][0])));
   if(stages[i+1])add(footer,btn("Next · "+stages[i+1][1]+" →","pri",()=>go(stages[i+1][0])));
   else add(footer,btn("Review this week →","pri",()=>go("track","score")));
-  add(w,footer);ov.replaceChildren(w);
+  add(w,footer);
+  if(busy)for(const b of w.querySelectorAll(".rg-steps button,.rg-sub button,.rg-footer button"))b.disabled=true;
+  ov.replaceChildren(w);
 }
 async function refreshCtx(){
   try{
     const data=await api("GET","/api/rag/context");
     ctx=data;
-    if(view==="brief"&&state&&!loading){
+    if(view==="brief"&&state&&!loading&&!busy){
       const old=ov.querySelector(".rg-wrap > .rg-card");
       if(old){
         const fresh=accountsCard();fresh.append(old.lastElementChild);old.replaceWith(fresh);

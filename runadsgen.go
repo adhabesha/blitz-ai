@@ -524,8 +524,16 @@ func (s *server) rgPlan(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 55*time.Second)
 	defer cancel()
-	acc := s.rgAccounts(ctx, uid)
-	evidence := rgAccountText(acc.Accounts)
+	// Account metrics are optional. Keep time for generating the plan even
+	// when a connected provider is slow, and don't return a partial refresh.
+	readCtx, stopRead := context.WithTimeout(ctx, 10*time.Second)
+	acc := s.rgAccounts(readCtx, uid)
+	refreshed := readCtx.Err() == nil
+	stopRead()
+	evidence := "Account refresh timed out. Plan from the brief only and say so.\n"
+	if refreshed {
+		evidence = rgAccountText(acc.Accounts)
+	}
 	head := "You are a senior paid-ads strategist. Be concrete, honest and specific to this business. Never invent facts, prices, awards, statistics or results. Where a number is an assumption say so in the text. Money is real: Ficx creates paused Meta traffic or awareness image ads and requires a separate confirmation to activate. For native Leads, messaging or other providers use the provider launch guide. Respect the planning limit. Never suggest raising spend while tracking or lead quality is uncertain.\n\n" + rgGuide + "\n\nBRIEF\n" + rgBriefText(b, spend) + "\n\nMEASURED FROM THE OWNER'S CONNECTED ACCOUNTS\n" + evidence
 	stepShape := `{"id":"","title":"","how":"exact click-by-click or copy-paste text","needs":["facebook"|"instagram"|"tiktok"|"google"|"linkedin"|"none"],"link":"https://... (official page, optional)"}`
 	var prompt string
@@ -572,6 +580,10 @@ Return ONLY JSON:
 	}
 	txt, _, err := rgGemini(ctx, prompt, false)
 	if err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			http.Error(w, "The analysis timed out. Please try again.", http.StatusGatewayTimeout)
+			return
+		}
 		rgAIFail(w, err)
 		return
 	}
@@ -593,7 +605,11 @@ Return ONLY JSON:
 		res["findings"] = rgRules(in.Actuals, spend, b.Target)
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{"result": res, "accounts": acc})
+	reply := map[string]any{"result": res}
+	if refreshed {
+		reply["accounts"] = acc
+	}
+	json.NewEncoder(w).Encode(reply)
 }
 
 // ---------- ad script: research top ads, then write the script ----------

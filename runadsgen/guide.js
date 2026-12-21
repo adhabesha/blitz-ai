@@ -84,6 +84,47 @@ function steps({state,channels}){
 function references(x,keys){
   return keys.map(key=>x.link(urls[key][1],urls[key][0]));
 }
+// Available explicitly after an unsuccessful analysis. Uses only the brief.
+export function starterPlan(b,destination){
+  const goal=({leads:"leads",sales:"purchases",traffic:"website visits",awareness:"people reached",followers:"new followers",installs:"app installs"})[b.goal]||"results";
+  const target=({whatsapp:"the tagged WhatsApp chat",form:"the hosted form",landing:"the Ficx landing page"})[destination]||b.url||"your destination";
+  const cents=Math.floor(Math.min(b.budget,b.cap)*100),n=b.channels.length;
+  const split={},dailyBudget={};
+  b.channels.forEach((id,i)=>{
+    const share=Math.floor(cents/n)+(i<cents%n?1:0);
+    split[id]=share/100;
+    dailyBudget[id]=Math.floor(share/30)/100;
+  });
+  const week=(number,title,items)=>({week:number,title,steps:items.map(([title,how],i)=>({id:"starter-"+i,title,how}))});
+  return {
+    summary:"Starter plan for "+b.name+". This template uses your brief without AI analysis or live account data. Track "+goal+" and review the "+b.currency+" "+cents/100+" monthly limit before launch.",
+    audience:{primary:[b.audience,b.countries].filter(Boolean).join(" · ")||"Confirm your audience before launch."},
+    monthlyBudget:cents/100,split,dailyBudget,
+    channels:b.channels.map(id=>({id,why:n>1?"Equal test allocation. Check the platform minimum first.":"Selected in your brief."})),
+    weeks:[
+      week(1,"Test the customer journey",[
+        ["Verify access","In Set up, check the accounts for "+b.channels.join(", ")+". Confirm the currency is "+b.currency+"."],
+        ["Check the destination","Open "+target+" on a phone. Verify tracking and confirm a test result is recorded once before any spend."],
+        ["Prepare two ads","Start with "+(b.title||b.name)+". Keep the offer and audience fixed. Change just the opening line in the second version."]
+      ]),
+      week(2,"Measure the first test",[
+        ["Review before launch","Check the link, duration and total cost. Only start a test after separate approval and a successful tracking check."],
+        ["Log the first week","In Track results, enter spend, clicks and "+goal+" by channel for the same dates."],
+        ["Check cost per result",b.target?"Compare actual cost per result with "+b.currency+" "+b.target+".":"Set a target from your observed cost per result and what each result is worth."]
+      ]),
+      week(3,"Improve one variable",[
+        ["Verify results","Compare reported "+goal+" with your own records. Investigate discrepancies before changing spend."],
+        ["Review each version","Compare cost and result quality. If the sample is too small, keep collecting data."],
+        ["Test one change","Try a new opening line if clicks are low. If clicks produce no results, check the destination first."]
+      ]),
+      week(4,"Decide what to keep",[
+        ["Reconcile spend","Add up costs across all selected channels and check the remaining monthly limit."],
+        ["Review quality","Compare "+goal+" and cost per result across the same dates. Flag any tracking gaps."],
+        ["Plan the next test","Keep the strongest verified version. Choose one change for the next cycle and review the budget before any new launch."]
+      ])
+    ]
+  };
+}
 export function setupGuide(x){
   const {state,card,$,add,row,btn,go,save,render}=x;
   const list=steps(x),done=id=>state.done["setup:"+id];
