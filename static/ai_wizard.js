@@ -9,7 +9,7 @@ window.aiWizard = async function (api) {
   let st = {}, wa = {};
   try { st = await api("GET", "/api/crm/ai") } catch (x) { alert(x.message); box.remove(); return }
   try { wa = await api("GET", "/api/crm/whatsapp") } catch (x) {}
-  let info = st.info || "", step = 0;
+  let info = st.info || "", sites = "", step = 0;
   const copy = (label, value) => { const w = el("div"); w.append(el("b", label)); const i = el("input", "", field); i.readOnly = true; i.value = value || "(ask your admin)"; const b = el("button", "Copy"); b.onclick = () => { navigator.clipboard.writeText(i.value); b.textContent = "Copied" }; w.append(i, b); return w };
 
   const steps = [
@@ -17,7 +17,12 @@ window.aiWizard = async function (api) {
       p.append(el("p", "Write what you sell, prices you want quoted, opening hours, websites and contact numbers. The AI answers only from this."));
       const t = el("textarea", "", field); t.rows = 9; t.value = info; t.dir = "auto";
       t.placeholder = "Example: We are ... in Dubai. We offer ... Contact ... Website ...";
-      t.oninput = () => info = t.value; p.append(t);
+      t.oninput = () => info = t.value;
+      const u = el("textarea", "", field); u.rows = 3; u.value = sites; u.placeholder = "Your website addresses, one per line"; u.oninput = () => sites = u.value;
+      const g = el("button", "Generate from website and socials"), note = el("p");
+      g.onclick = async () => { g.disabled = true; note.textContent = "Reading your websites and Pages. This can take a minute..."; try { const r = await api("POST", "/api/crm/ai", { generate: true, sites, info }); info = r.info; t.value = info; note.textContent = "Draft ready. Check every line, especially prices and phone numbers, then save." } catch (x) { note.textContent = x.message } g.disabled = false };
+      const s = el("button", "Save"); s.onclick = async () => { try { await api("POST", "/api/crm/ai", { on: !!st.on, info }); note.textContent = "Saved." } catch (x) { note.textContent = x.message } };
+      p.append(u, g, note, t, s);
       if (!st.ready) p.append(el("p", "No AI key is set yet. Ask your admin to add a free Gemini or Groq key."), link("Get a Gemini key", "https://aistudio.google.com/apikey"), link("Get a Groq key", "https://console.groq.com/keys"));
     }],
     ["Connect Facebook and Instagram", p => {

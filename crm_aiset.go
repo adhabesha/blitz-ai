@@ -45,13 +45,22 @@ func (s *server) crmAI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		On         bool
-		Info, Test string
+		On, Generate      bool
+		Info, Test, Sites string
 	}
 	if !readBody(w, r, &in, 40<<10) {
 		return
 	}
 	in.Info, in.Test = strings.TrimSpace(in.Info), strings.TrimSpace(in.Test)
+	if in.Generate {
+		draft, err := s.aiDraft(c, in.Sites, in.Info)
+		if err != nil {
+			http.Error(w, err.Error(), 502)
+			return
+		}
+		jsonOut(w, map[string]string{"info": draft})
+		return
+	}
 	if in.Info == "" {
 		http.Error(w, "Write your business information first.", 400)
 		return
