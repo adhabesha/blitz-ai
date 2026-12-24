@@ -219,7 +219,7 @@ export function phoneApp(X){
 
   // ---------------------------------------------------------------- CHATS
   function chats(){
-    const scr=screen("Chats");const list=h("div","ma-list2");scr.body.appendChild(list);let data=[];
+    const scr=screen("Chats");const list=h("div","ma-list2");const aw=h("button","bz-btn","AI auto-reply setup");aw.onclick=()=>window.aiWizard(api);scr.body.appendChild(aw);scr.body.appendChild(list);let data=[];
     const sig=d=>d.map(c=>[c.id,c.updatedAt,A(c.msgs).length,c.status,c.lastError].join(":")).join("|");let last="";
     const draw=()=>{list.innerHTML="";for(const c of data){const r=h("div","ma-chat"),a=av((c.name||"?"),c.channel==="instagram"?"#d6249f":c.channel==="whatsapp"?"#25a35a":"#1877f2");const lm=A(c.msgs).slice(-1)[0]||{};const m=h("div","ma-cm");add(m,h("b",null,c.name||"Contact"),h("span",null,lm.t||""));const rt=h("div","ma-cr");add(rt,h("small",null,ago(lm.at)),h("em",null,chatChannel(c)||label(c.channel)));add(r,a,m,rt);r.onclick=()=>conversation(c);list.appendChild(r)}
       if(!data.length)list.appendChild(empty("No conversations yet","They appear here as soon as someone messages or comments on a connected Page or Instagram account."))};

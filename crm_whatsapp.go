@@ -190,6 +190,9 @@ func (s *server) waEvents(body []byte) {
 						Text           struct {
 							Body string `json:"body"`
 						} `json:"text"`
+						Audio struct {
+							ID string `json:"id"`
+						} `json:"audio"`
 					} `json:"messages"`
 				} `json:"value"`
 			} `json:"changes"`
@@ -222,6 +225,14 @@ func (s *server) waEvents(body []byte) {
 				name = firstNonEmptyStr(name, "+"+m.From)
 				text := strings.TrimSpace(m.Text.Body)
 				s.hookLog(ctx, wid, "whatsapp event", "Message from "+name+" ("+m.Type+")")
+				voice := false
+				if m.Type == "audio" && m.Audio.ID != "" {
+					if t, err := s.waTranscribe(ctx, sv(d.Data(), "token"), m.Audio.ID); err == nil && t != "" {
+						text, voice = t, true
+					} else {
+						s.hookLog(ctx, wid, "whatsapp event", "Could not transcribe a voice note")
+					}
+				}
 				if text == "" {
 					text = "[" + firstNonEmptyStr(m.Type, "message") + "]"
 				}
@@ -230,7 +241,7 @@ func (s *server) waEvents(body []byte) {
 					f["campaign"] = label
 				}
 				lid := s.crmInboundID(ctx, wid, f, "WhatsApp: "+ctext(text, 500))
-				s.crmFlow(ctx, flowEvent{company: sv(d.Data(), "cid"), wid: wid, tok: tok, pageID: pid, wa: true, sender: m.From, name: name, text: text, mid: m.ID, leadID: lid})
+				s.crmFlow(ctx, flowEvent{company: sv(d.Data(), "cid"), wid: wid, tok: tok, pageID: pid, wa: true, sender: m.From, name: name, text: text, mid: m.ID, leadID: lid, voice: voice})
 			}
 		}
 	}

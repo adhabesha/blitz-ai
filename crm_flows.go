@@ -71,16 +71,16 @@ func (s *server) crmFlowSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		ID           string     `json:"id"`
-		Name         string     `json:"name"`
-		Active       bool       `json:"active"`
-		Channel      string     `json:"channel"`
-		Trigger      string     `json:"trigger"`
-		Match        string     `json:"match"`
-		Keywords     []string   `json:"keywords"`
-		PostID       string     `json:"postId"`
-		CommentReply string     `json:"commentReply"`
-		Tag          string     `json:"tag"`
+		ID           string      `json:"id"`
+		Name         string      `json:"name"`
+		Active       bool        `json:"active"`
+		Channel      string      `json:"channel"`
+		Trigger      string      `json:"trigger"`
+		Match        string      `json:"match"`
+		Keywords     []string    `json:"keywords"`
+		PostID       string      `json:"postId"`
+		CommentReply string      `json:"commentReply"`
+		Tag          string      `json:"tag"`
 		Steps        []flowStepJ `json:"steps"`
 	}
 	if !readBody(w, r, &in, 64<<10) {
@@ -241,7 +241,7 @@ func publicReply(ctx context.Context, tok string, ig bool, commentID, text strin
 
 type flowEvent struct {
 	company, wid, tok, pageID, sender, name, text, commentID, postID, mid, leadID string
-	ig, wa                                                          bool
+	ig, wa, voice                                                                 bool
 }
 
 func fillVars(t, name string) string {
@@ -361,6 +361,12 @@ func (s *server) crmFlow(ctx context.Context, e flowEvent) {
 	if e.commentID == "" && sv(cv, "awaiting") != "" {
 		s.flowAnswer(ctx, e, cv, name)
 		return
+	}
+	// AI first; the flows run only if the AI cannot produce a reply.
+	if e.commentID == "" {
+		if on, info := s.aiSettings(ctx, e.wid, e.company); on && s.aiAnswer(ctx, e, info, cv) {
+			return
+		}
 	}
 	flows := s.flowsOf(ctx, e.wid)
 	var hit map[string]any

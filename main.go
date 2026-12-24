@@ -179,6 +179,7 @@ func main() {
 	mux.HandleFunc("/api/crm/flow/save", s.crmFlowSave)
 	mux.HandleFunc("/api/crm/flow/delete", s.crmFlowDelete)
 	mux.HandleFunc("/api/crm/chats", s.crmChats)
+	mux.HandleFunc("/api/crm/ai", s.crmAI)
 	mux.HandleFunc("/api/crm/chat/send", s.crmChatSend)
 	mux.HandleFunc("/api/crm/chat/resume", s.crmChatResume)
 	mux.HandleFunc("/api/crm/dept/save", s.crmDeptSave)
