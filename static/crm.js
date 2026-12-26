@@ -28,7 +28,7 @@ const pill=s=>h("span","crm-pill "+s,label(s));
 const A=x=>Array.isArray(x)?x:[];
 const members=()=>A(S.team&&S.team.members);
 const ownerName=u=>{if(!u)return"Unassigned";const m=members().find(x=>x.uid===u);return m?m.name:"Former member"};
-const STC={new:"#6f9bea",contacted:"#4f7cc4",qualified:"#98a6c6",proposal:"#fbbf24",negotiation:"#da602c",won:"#34d399",converted:"#34d399",unqualified:"#f87171",lost:"#f87171"};
+const STC={new:"#6f9bea",contacted:"#4f7cc4",qualified:"#98a6c6",proposal:"#fbbf24",negotiation:"#109b78",won:"#34d399",converted:"#34d399",unqualified:"#f87171",lost:"#f87171"};
 const stc=s=>STC[s]||"#6f9bea";
 const SOURCES=["manual","csv_import","web_form","meta_lead_ad","fb_dm","fb_comment","ig_dm","ig_comment","wa_dm","demo_request","referral","phone","event","other"];
 const msg=(p,t,err)=>{let m=p.querySelector(".crm-msg");if(!m){m=h("div","crm-msg");p.appendChild(m)}m.textContent=t;m.className="crm-msg"+(err?" err":"")};
@@ -190,6 +190,7 @@ function grid(e,cols,rowFn,opts={}){
 // ---------------------------------------------------------------- views
 const lv=(e,l)=>[["kanban","Kanban"],["list","List"]].map(([k,t])=>[k,t,S.sub[e]===k,()=>{S.sub[e]=k;show(e)}]);
 const VIEWS={
+  async agentSetup(){setHead("AI auto-reply setup","Manage the company profile, offerings and replies");const open=h("button","bz-btn","Open setup");open.onclick=()=>aiWizard(api);V().replaceChildren(open);open.click()},
   async overview(){const co=(S.ws&&S.ws.active)||{name:S.me.workspace.name,website:"",industry:""};
     setHead(co.name,[co.industry,co.website].filter(Boolean).join(" \u00b7 ")||"Company workspace");const v=V();v.innerHTML="";
     let reps=[],soc={};try{[reps,soc]=await Promise.all([api("GET","/api/reports"),api("GET","/api/social/status")])}catch(e){}
@@ -222,25 +223,67 @@ const VIEWS={
       const dtd=h("td",null,k.due?date(k.due):"");if(!k.done&&k.due&&k.due<today)dtd.style.color="var(--bad)";tr.appendChild(dtd);tr.appendChild(h("td",null,label(k.priority)));const o=h("td");o.append(avatar(k.assigneeUid)," ",ownerName(k.assigneeUid));tr.appendChild(o);tr.onclick=()=>modalTask(k);tb.appendChild(tr)}
     if(!rs.length){const tr=h("tr"),td=h("td","bz-mut","Nothing here.");td.colSpan=5;tr.appendChild(td);tb.appendChild(tr)}t.appendChild(tb);w.appendChild(t);v.appendChild(w)},
   async dashboard(){
-    setHead("Revenue","Sales analytics: revenue, pipeline and what is working");const v=V();v.innerHTML="";const bar=h("div","crm-bar"),per=mk("select");
-    for(const[a,b]of[["7","Last 7 days"],["30","Last 30 days"],["90","Last 90 days"],["365","Last 12 months"],["0","All time"]])per.appendChild(mk("option",{value:a,textContent:b}));per.value="30";bar.appendChild(per);v.appendChild(bar);const body=h("div");v.appendChild(body);
-    const run=async()=>{body.innerHTML="";S.charts.forEach(c=>c.destroy());S.charts=[];let d;try{d=await api("GET","/api/crm/dashboard?days="+per.value)}catch(x){msg(body,x.message,1);return}
-      const k=d.kpis,kp=h("div","crm-kpis");
-      for(const[l,val]of[["Revenue won",money(k.revenue)],["Deals won",num(k.won)+" ("+k.winRate.toFixed(0)+"% win rate)"],["Open pipeline",money(k.pipeline)],["Weighted forecast",money(k.forecast)],["New leads",num(k.leads)],["Lead → deal",k.leadConv.toFixed(1)+"%"],["Average deal",money(k.avgDeal)],["Sales cycle",k.avgCycleDays?k.avgCycleDays.toFixed(0)+" days":"–"],["Open tasks",num(k.tasksOpen)+" ("+k.tasksOverdue+" overdue)"]]){const c=h("div","crm-kpi");add(c,h("span",null,l),h("b",null,val));kp.appendChild(c)}body.appendChild(kp);
+    setHead("Revenue","Sales and lead activity in UTC");
+    const v=V(),bar=h("div","sales-bar"),per=mk("select"),today=new Date().toISOString().slice(0,10);
+    const through=mk("input",{type:"date",value:today,max:today,min:"1970-01-01"});
+    for(const [value,textContent] of [["1","Daily report"],["7","7 days"],["30","30 days"],["90","90 days"],["365","365 days"],["0","All time"]])
+      per.appendChild(mk("option",{value,textContent}));
+    per.value="30";
+    const refresh=h("button","bz-mini","Refresh"),body=h("div","sales-body");
+    bar.append(add(h("label",null,"Period"),per),add(h("label",null,"Through"),through),refresh);
+    v.replaceChildren(bar,body);
+    let revision=0;
+    const run=async()=>{
+      const id=++revision;
+      S.charts.forEach(c=>c.destroy());S.charts=[];
+      body.replaceChildren(h("p","bz-mut","Loading sales..."));
+      if(!through.value||!through.reportValidity()){body.textContent="Choose a valid end date.";return}
+      const query="?days="+per.value+"&through="+through.value;
+      let d;
+      try{d=await api("GET","/api/crm/dashboard"+query)}
+      catch(x){if(id===revision)body.textContent=x.message;return}
+      if(id!==revision||!body.isConnected||S.view!=="dashboard")return;
+      const k=d.kpis,kp=h("div","crm-kpis"),roi=h("b",null,"...");
+      const ask=h("button","bz-mini","AI insights"),note=h("p","sales-note");
+      ask.onclick=async()=>{
+        ask.disabled=true;note.textContent="Writing insights...";
+        try{note.textContent=(await api("POST","/api/crm/dashboard"+query,{})).insight}
+        catch(e){note.textContent=e.message}finally{ask.disabled=false}
+      };
+      body.replaceChildren(add(h("div","sales-summary"),h("h3",null,(per.value==="1"?"Daily report for ":"Sales through ")+through.value),ask),note,kp);
+      for(const [l,val] of [
+        ["Revenue won",money(k.revenue)],["Sales (deals won)",num(k.won)],["New leads",num(k.leads)],
+        ["Qualified incl. converted",num(k.qualified)],["Appointments booked",num(k.appointments)],
+        ["Lead to deal",k.leadConv.toFixed(1)+"%"],["Win rate",k.winRate.toFixed(1)+"%"],
+        ["Revenue growth / "+d.growthMonth,k.monthlyGrowth==null?"N/A":k.monthlyGrowth.toFixed(1)+"%"],
+        ["Meta ad ROI",roi],["Average deal",money(k.avgDeal)],["Sales cycle",k.won?k.avgCycleDays.toFixed(1)+" days":"N/A"],
+        ["Open pipeline now",money(k.pipeline)],["Weighted forecast now",money(k.forecast)],
+        ["Open tasks / all offerings",num(k.tasksOpen)+" ("+k.tasksOverdue+" overdue)"]
+      ])kp.appendChild(add(h("div","crm-kpi"),h("span",null,l),val===roi?roi:h("b",null,val)));
+      const ads=h("p","bz-mut","Checking Meta spend...");
+      body.append(h("p","bz-mut","Growth compares the last two complete months. Meta ROI uses lead ad sales less spend, divided by spend."),ads);
       const g=h("div","crm-grid2");body.appendChild(g);
-      const chart=(t,cfg)=>{const c=h("section","bz-card");c.appendChild(h("h3",null,t));const cv=mk("canvas");c.appendChild(cv);g.appendChild(c);S.charts.push(new Chart(cv,Object.assign({options:{responsive:true,plugins:{legend:{display:!!cfg.legend}}}},cfg)))};
+      const chart=(t,cfg)=>{const c=h("section","bz-card");c.appendChild(h("h3",null,t));if(!window.Chart){c.appendChild(h("p","bz-mut","Chart unavailable"));g.appendChild(c);return}const cv=mk("canvas");c.appendChild(cv);g.appendChild(c);S.charts.push(new Chart(cv,Object.assign({options:{responsive:true,plugins:{legend:{display:!!cfg.legend}}}},cfg)))};
       const fc=h("section","bz-card");fc.appendChild(h("h3",null,"Sales funnel"));const fn=h("div","bx-fun");const mx=Math.max(1,...A(d.stages).map(s=>s.count||0));
       for(const s of A(d.stages)){const r=h("div"),bb=h("i");bb.style.cssText="width:"+Math.max(1,(s.count||0)/mx*100)+"%;background:"+stc(s.stage);add(r,h("span",null,label(s.stage)),bb,h("b",null,(s.count||0)+" · "+money(s.value)));fn.appendChild(r)}fc.appendChild(fn);g.appendChild(fc);
-      chart("Revenue won by month",{type:"bar",data:{labels:A(d.monthly).map(m=>m.month),datasets:[{label:"Revenue",data:A(d.monthly).map(m=>m.revenue),backgroundColor:"#da602c"}]}});
-      chart("New leads by month",{type:"line",data:{labels:A(d.monthly).map(m=>m.month),datasets:[{label:"Leads",data:A(d.monthly).map(m=>m.leads),borderColor:"#da602c",tension:.3}]}});
-      chart("Leads by status",{type:"doughnut",legend:true,data:{labels:Object.keys(d.leadStatus||{}).map(label),datasets:[{data:Object.values(d.leadStatus||{}),backgroundColor:["#da602c","#6f9bea","#34d399","#fbbf24","#f87171","#98a6c6"]}]}});
+      chart("Revenue won by month",{type:"bar",data:{labels:A(d.monthly).map(m=>m.month),datasets:[{label:"Revenue",data:A(d.monthly).map(m=>m.revenue),backgroundColor:"#109b78"}]}});
+      chart("New leads by month",{type:"line",data:{labels:A(d.monthly).map(m=>m.month),datasets:[{label:"Leads",data:A(d.monthly).map(m=>m.leads),borderColor:"#109b78",tension:.3}]}});
+      chart("Leads by status",{type:"doughnut",legend:true,data:{labels:Object.keys(d.leadStatus||{}).map(label),datasets:[{data:Object.values(d.leadStatus||{}),backgroundColor:["#109b78","#6f9bea","#34d399","#fbbf24","#f87171","#98a6c6"]}]}});
       const tbl=(t,cols,rows)=>{const c=h("section","bz-card");c.style.marginBottom="14px";c.appendChild(h("h3",null,t));const w=h("div","crm-wrap"),tb=h("table","crm-t");tb.innerHTML="<thead><tr>"+cols.map(x=>"<th>"+x+"</th>").join("")+"</tr></thead>";const bd=h("tbody");for(const r of rows){const tr=h("tr");for(const x of r)tr.appendChild(h("td",null,x));bd.appendChild(tr)}if(!rows.length)bd.innerHTML="<tr><td class='bz-mut'>No data yet.</td></tr>";tb.appendChild(bd);w.appendChild(tb);c.appendChild(w);body.appendChild(c)};
       tbl("Revenue by lead source",["Source","Leads","Converted","Won deals","Revenue","Open pipeline"],A(d.bySource).map(s=>[label(s.label),s.leads,s.convRate.toFixed(0)+"%",s.won,money(s.wonValue),money(s.pipeline)]));
       tbl("Team performance",["Person","Leads","Won deals","Revenue","Open deals","Open pipeline"],A(d.byOwner).map(s=>[s.label,s.leads,s.won,money(s.wonValue),s.open,money(s.pipeline)]));
-      try{const a=await api("GET","/api/crm/ads?days="+(per.value==="90"||per.value==="365"||per.value==="0"?90:30));
-        if(a.connected)tbl("Meta ads vs CRM revenue (last "+a.days+" days)",["Ad spend","Leads from lead ads","Cost per lead","Won deals","Revenue","ROAS"],[[(a.adCurrency||"")+" "+num(a.spend),a.leads,a.leads?num(a.cpl):"–",a.won,money(a.revenue),a.roas?a.roas.toFixed(2)+"x":"–"]]);
-        else{const c=h("section","bz-card");c.appendChild(h("p","bz-mut","Connect Facebook or Instagram under Connected social in ficx to compare ad spend with CRM revenue."));body.appendChild(c)}}catch(x){}};
-    per.onchange=run;run()},
+      try{
+        const a=await api("GET","/api/crm/ads"+query);
+        if(id!==revision)return;
+        roi.textContent=a.roi==null?"N/A":a.roi.toFixed(1)+"%";
+        if(a.connected){
+          ads.textContent=a.multiple?"Spend shows the first Meta account. ROI requires a single account.":a.roi==null?"ROI needs spend and matching currencies.":"";
+          tbl("Meta ads vs CRM revenue",["Ad spend","Leads from lead ads","Cost per lead","Won deals","Revenue","ROAS"],
+            [[a.adCurrency+" "+num(a.spend),a.leads,a.leads?num(a.cpl):"N/A",a.won,money(a.revenue),a.roi==null?"N/A":a.roas.toFixed(2)+"x"]]);
+        }else ads.textContent=a.unavailable?"ROI needs whole-company access, all offerings and a limited date range.":"Meta spend unavailable. Check Connected accounts.";
+      }catch{roi.textContent="N/A";ads.textContent="Could not load Meta spend."}
+    };
+    per.onchange=through.onchange=refresh.onclick=run;run()},
   async chats(){
     setHead("Chats","Messenger, Instagram and WhatsApp conversations, live");const v=V();v.innerHTML="";const aw=h("button","bz-btn","AI auto-reply setup");aw.onclick=()=>aiWizard(api);v.appendChild(aw);let data;try{data=A((await api("GET","/api/crm/chats")).chats)}catch(x){v.appendChild(h("p","bz-err",x.message));return}
     if(!data.length){const c=h("section","bz-card");c.appendChild(h("p",null,"No conversations yet. They appear here as soon as someone messages or comments on a connected Page or Instagram account. Connect your Pages first under Lead sources."));v.appendChild(c);return}
@@ -363,16 +406,18 @@ let SECTIONS=[
  {t:"Admin",items:[["team","Team & access","team","share"]]}
 ];
 let MENU=SECTIONS.flatMap(x=>x.items);
-// Company workspace: the same screens, grouped in the order a company's growth runs.
-function companySections(){const M=SECTIONS.flatMap(x=>x.items),p=(...ks)=>ks.map(k=>M.find(m=>m[0]===k)).filter(Boolean);
-  return[{t:"Company",items:[["overview","Overview","leads","grid"]]},
-  {t:"1 \u00b7 Analyze",items:p("an:website","an:socialc","an:youtube","an:social","an:app")},
-  {t:"2 \u00b7 Optimize & publish",items:p("an:optimizer","an:publish","an:adcreative","an:seo")},
-  {t:"3 \u00b7 Ads & reporting",items:p("an:runadsgen","an:runads","an:mreport")},
-  {t:"4 \u00b7 Messaging",items:p("chats","automations","sources")},
-  {t:"5 \u00b7 Outbound",items:p("prospects","sequences","inbox","obsettings")},
-  {t:"6 \u00b7 CRM",items:p("dashboard","leads","deals","contacts","companies","tasks")},
-  {t:"Admin",items:p("team")}]}
+function companySections(company){
+  const group=(t,...keys)=>({t,items:keys.map(k=>MENU.find(m=>m[0]===k))});
+  const home=group("Home","dashboard");
+  if(company)home.items.push(["overview","Overview","leads","grid"]);
+  return [home,group("Inbox","chats","inbox"),
+    group("Leads","leads","deals","contacts","companies","tasks","prospects","sequences"),
+    {t:"Agents",items:[["agentSetup","AI auto-reply setup","integrations","star"],...group("Agents","automations","sources").items]},
+    group("Content","an:optimizer","an:publish","an:adcreative"),
+    group("Ads","an:runadsgen","an:runads","an:seo"),
+    group("Reports","an:mreport","an:website","an:socialc","an:youtube","an:social","an:app"),
+    group("Settings","team","obsettings")];
+}
 let frameReady=false;
 function nav(k){if(MOBI&&MOBI.nav(k))return;S.view=k;document.querySelectorAll("#nav .bz-nav").forEach(b=>b.classList.toggle("on",b.dataset.k===k));const g=document.querySelector('#nav .bz-nav.on');if(g&&g.parentElement.classList.contains("shut")){g.parentElement.classList.remove("shut");g.parentElement.previousElementSibling.classList.remove("shut")}close();show(k)}
 async function show(k){S.charts.forEach(c=>c.destroy());S.charts=[];const an=k.startsWith("an:");$("anwrap").hidden=!an;$("view").hidden=an;
@@ -416,7 +461,7 @@ async function starterBar(){try{
   add(bar,txt,go,x);const top=document.querySelector(".bx-top");if(top)top.after(bar)}catch(e){}}
 async function start(){try{
   let ws=null;try{ws=await initWorkspace("crm",{embed:!!embeddedView});if(!ws&&location.pathname!=="/crm")return;if(!ws)return}catch(e){console.error(e)}
-  S.ws=ws;if(ws&&ws.mode==="company"){SECTIONS=companySections();MENU=SECTIONS.flatMap(x=>x.items)}
+  S.ws=ws;SECTIONS=companySections(ws?.mode==="company");MENU=SECTIONS.flatMap(x=>x.items)
   if(ws&&ws.mode==="company"){const a=document.querySelector('.bx-top a[href="/dashboard"]');if(a)a.hidden=true}
   const me=await api("GET","/api/crm/me");S.me=me;if(me.state!=="ok"){gate(me.state,me);return}S.team=await api("GET","/api/crm/team");
   if(embeddedView){

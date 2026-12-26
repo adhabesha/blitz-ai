@@ -299,7 +299,8 @@ onAuthStateChanged(auth,async u=>{
   if(!u){location.href="/app";return}
   const embedded=/[?&]embed=1/.test(location.search);let WS=null;
   try{WS=await initWorkspace("dashboard",{embed:embedded});if(!WS)return}catch(e){console.error(e)}
-  if(WS&&!embedded&&WS.mode==="ficx"){const l=document.querySelector('a[href="/crm"]');if(l)l.hidden=true}
+  const home=document.querySelector('a[href="/crm"]');
+  if(home&&WS&&!embedded){home.hidden=WS.mode==="ficx";home.title=WS.active?.name||"Home and CRM"}
   if(WS&&WS.active){const a=WS.active,fill=(id,v)=>{const e=$(id);if(e&&!e.value&&v)e.value=v};const items=selectedOfferings(a),site=items.find(o=>o.url)?.url||a.website;fill("w-url",site);fill("seo-own",site);fill("seo-seed",items.map(o=>o.keywords||o.name).join(", "));fill("mr-company",a.name)}
   $("name").textContent=(u.displayName||"").split(" ")[0];
   campaignReady=true;

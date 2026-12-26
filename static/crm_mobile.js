@@ -58,8 +58,8 @@ export function phoneApp(X){
   // ---------------------------------------------------------------- tabs
   const TABS=()=>[
     ["home","Home","trend",true],
-    ["chats","Chats","send",can("leads","v")],
-    ["crm","CRM","layers",["leads","deals","contacts","companies"].some(e=>can(e,"v"))],
+    ["chats","Inbox","send",can("leads","v")],
+    ["crm","Leads","layers",["leads","deals","contacts","companies"].some(e=>can(e,"v"))],
     ["tasks","Tasks","check",can("tasks","v")],
     ["menu","Menu","grid",true]].filter(t=>t[3]);
   function drawTabs(){tabbar.innerHTML="";for(const[k,l,ic]of TABS()){const b=h("button","ma-tab"+(k===tab?" on":""));b.type="button";b.dataset.k=k;add(b,icon(ic,23),h("span",null,l));b.onclick=()=>go(k);tabbar.appendChild(b)}}
@@ -96,6 +96,7 @@ export function phoneApp(X){
       const ents=["leads","deals","tasks","contacts","companies"].filter(e=>can(e,"v"));await Promise.all(ents.map(e=>load(e).catch(()=>[])));
       let k=null;try{k=(await api("GET","/api/crm/dashboard?days=30")).kpis}catch(e){}
       const b=scr.body;b.innerHTML="";
+      if(can("reports","v")){const report=h("button","bz-btn","Revenue and daily reports");report.onclick=()=>legacy("dashboard","Revenue");b.appendChild(report)}
       if(k){const st=h("div","ma-kpis");for(const[l,v,sub]of[["Open pipeline",money(k.pipeline),""],["Won (30 days)",money(k.revenue),k.won+" deals"],["New leads",String(k.leads),"30 days"],["Open tasks",String(k.tasksOpen),k.tasksOverdue?k.tasksOverdue+" overdue":"all on time"]]){const c=h("div","ma-kpi");add(c,h("small",null,l),h("b",null,v),h("em",null,sub));st.appendChild(c)}b.appendChild(st)}
       const sc=h("div","ma-chips");for(const[e,l]of[["leads","Leads"],["deals","Deals"],["contacts","Contacts"],["companies","Companies"]])if(can(e,"v")){const c=h("button","ma-chip",l+" ("+A(S.data[e]).length+")");c.type="button";c.onclick=()=>{S.ma=S.ma||{};S.ma.crm=e;go("crm")};sc.appendChild(c)}b.appendChild(sc);
       const sec=(t,items,more)=>{if(!items.length)return;const s=h("section","ma-sec"),hd=h("div","ma-sec-h");hd.appendChild(h("h3",null,t));if(more){const m=h("button","ma-link","See all");m.type="button";m.onclick=more;hd.appendChild(m)}s.appendChild(hd);for(const x of items)s.appendChild(x);b.appendChild(s)};

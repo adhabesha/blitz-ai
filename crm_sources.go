@@ -724,10 +724,14 @@ func (s *server) crmAds(w http.ResponseWriter, r *http.Request) {
 		c.deny(w, "view reports")
 		return
 	}
-	days := 30
-	preset := "last_30d"
-	if r.URL.Query().Get("days") == "90" {
-		days, preset = 90, "last_90d"
+	period, ok := reportPeriod(r, time.Now())
+	if !ok {
+		http.Error(w, "Invalid report dates", 400)
+		return
+	}
+	if selected(c.ctx).IDs != "" || period.days == 0 || c.scope != "all" {
+		jsonOut(w, map[string]any{"unavailable": true})
+		return
 	}
 	owner := firstNonEmptyStr(sv(c.ws, "metaOwner"), c.uid)
 	if c.cid != "" {
@@ -746,25 +750,35 @@ func (s *server) crmAds(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	acct := strings.TrimPrefix(accts[0].ID, "act_")
-	rows, err := fetchPerf(ctx, tok, acct, "campaign", preset)
+	dates, _ := json.Marshal(map[string]string{"since": period.from.Format("2006-01-02"), "until": period.end.AddDate(0, 0, -1).Format("2006-01-02")})
+	q := url.Values{"level": {"account"}, "fields": {"spend"}, "time_range": {string(dates)}, "access_token": {tok}}
+	var result struct{ Data []perfRow }
+	err = getJSON(ctx, gv+"act_"+acct+"/insights?"+q.Encode(), &result)
 	if err != nil {
 		jsonOut(w, map[string]any{"connected": false})
 		return
 	}
 	spend := 0.0
-	for _, x := range rows {
+	for _, x := range result.Data {
 		spend += atof(x.Spend)
 	}
-	from := time.Now().AddDate(0, 0, -days)
+	records, err := c.reportRecords("leads", "deals")
+	if err != nil {
+		http.Error(w, "Cannot load sales data", 503)
+		return
+	}
 	leads, revenue, won := 0, 0.0, 0
-	for _, l := range c.list("leads") {
-		if t, _ := l["createdAt"].(time.Time); sv(l, "source") == "meta_lead_ad" && t.After(from) {
+	for _, l := range records["leads"] {
+		if t, _ := l["createdAt"].(time.Time); sv(l, "source") == "meta_lead_ad" && period.contains(t) {
 			leads++
 		}
 	}
-	for _, d := range c.list("deals") {
+	for _, d := range records["deals"] {
 		cl, _ := d["closedAt"].(time.Time)
-		if sv(d, "stage") == "won" && sv(d, "source") == "meta_lead_ad" && cl.After(from) {
+		if cl.IsZero() {
+			cl = timeOf(d["updatedAt"])
+		}
+		if sv(d, "stage") == "won" && sv(d, "source") == "meta_lead_ad" && period.contains(cl) {
 			revenue += nv(d, "value")
 			won++
 		}
@@ -773,8 +787,11 @@ func (s *server) crmAds(w http.ResponseWriter, r *http.Request) {
 	if leads > 0 {
 		cpl = spend / float64(leads)
 	}
-	if spend > 0 {
+	var roi *float64
+	if len(accts) == 1 && spend > 0 && strings.EqualFold(accts[0].Currency, firstNonEmptyStr(sv(c.ws, "currency"), "USD")) {
 		roas = revenue / spend
+		v := (roas - 1) * 100
+		roi = &v
 	}
-	jsonOut(w, map[string]any{"connected": true, "days": days, "adCurrency": accts[0].Currency, "spend": spend, "leads": leads, "cpl": cpl, "won": won, "revenue": revenue, "roas": roas})
+	jsonOut(w, map[string]any{"connected": true, "days": period.days, "roi": roi, "multiple": len(accts) > 1, "adCurrency": accts[0].Currency, "spend": spend, "leads": leads, "cpl": cpl, "won": won, "revenue": revenue, "roas": roas})
 }

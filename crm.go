@@ -362,19 +362,33 @@ func (c *crmReq) sees(e string, d map[string]any) bool {
 // ---------------------------------------------------------------- records
 
 func (c *crmReq) list(e string) []map[string]any {
+	rows, _ := c.readRecords(e, crmMaxRecords)
+	return rows
+}
+
+func (c *crmReq) readRecords(e string, limit int) ([]map[string]any, error) {
 	col := c.s.crmWS(c.wid).Collection(e)
-	var it *firestore.DocumentIterator
+	query := col.Query
 	if c.scope == "own" && e != "leads" {
-		it = col.Where(crmEnt[e].ownerKey, "==", c.uid).Limit(crmMaxRecords).Documents(c.ctx)
-	} else {
-		it = col.OrderBy("createdAt", firestore.Desc).Limit(crmMaxRecords).Documents(c.ctx)
+		query = col.Where(crmEnt[e].ownerKey, "==", c.uid)
+	} else if limit > 0 {
+		query = col.OrderBy("createdAt", firestore.Desc)
 	}
+	if limit > 0 {
+		query = query.Limit(limit)
+	} else if c.cid != "" && c.scope != "own" {
+		query = query.Where("cid", "==", c.cid)
+	}
+	it := query.Documents(c.ctx)
 	defer it.Stop()
 	out := []map[string]any{}
 	for {
 		d, err := it.Next()
-		if err == iterator.Done || err != nil {
+		if err == iterator.Done {
 			break
+		}
+		if err != nil {
+			return out, err
 		}
 		x := d.Data()
 		x["id"] = d.Ref.ID
@@ -387,7 +401,7 @@ func (c *crmReq) list(e string) []map[string]any {
 		b, _ := out[j]["createdAt"].(time.Time)
 		return a.After(b)
 	})
-	return out
+	return out, nil
 }
 
 func (s *server) crmList(w http.ResponseWriter, r *http.Request) {
@@ -542,6 +556,7 @@ func (s *server) crmSave(w http.ResponseWriter, r *http.Request) {
 				data["source"] = "manual"
 			}
 		case "deals":
+			data["offering_id"] = selected(c.ctx).IDs
 			if sv(data, "stage") == "" {
 				data["stage"] = "new"
 			}
@@ -857,7 +872,7 @@ func (s *server) crmConvert(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	dref := c.s.crmWS(c.wid).Collection("deals").NewDoc()
-	dref.Set(c.ctx, map[string]any{"notes": clip(strings.Join(brief, "\n"), 2000), "title": title, "stage": "qualified", "value": value, "contactId": contactID, "contactName": sv(l, "name"), "companyId": companyID, "companyName": sv(l, "company"), "leadId": in.ID,
+	dref.Set(c.ctx, map[string]any{"notes": clip(strings.Join(brief, "\n"), 2000), "title": title, "stage": "qualified", "value": value, "contactId": contactID, "contactName": sv(l, "name"), "companyId": companyID, "companyName": sv(l, "company"), "leadId": in.ID, "offering_id": sv(l, "offering_id"),
 		"ownerUid": owner, "source": sv(l, "source"), "expectedClose": in.ExpectedDate, "createdAt": now, "updatedAt": now, "createdBy": c.uid, "cid": sv(l, "cid")})
 	res["dealId"] = dref.ID
 	lref.Update(c.ctx, []firestore.Update{{Path: "status", Value: "converted"}, {Path: "updatedAt", Value: now}, {Path: "dealId", Value: dref.ID}})
