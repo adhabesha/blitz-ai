@@ -419,8 +419,11 @@ func (s *server) viralResearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Topic string `json:"topic"`
-		Kind  string `json:"kind"` // short | video | image
+		Topic       string `json:"topic"`
+		Title       string `json:"title"`
+		Description string `json:"description"`
+		Audience    string `json:"audience"`
+		Kind        string `json:"kind"` // short | video | image
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&in) != nil {
 		http.Error(w, "bad request", 400)
@@ -464,12 +467,18 @@ func (s *server) viralResearch(w http.ResponseWriter, r *http.Request) {
 		"video": "NORMAL VIDEO (3-8 minutes). Fill script: format=video, lengthSec, hook (first 15 seconds spoken in full), beats (5-8 chapters with time ranges, say = the key lines or talking points in order, show = what is on screen, onscreen = on-screen text), cta, caption (video description opening, 2-3 lines). Fill design with a thumbnail concept (layout, text of max 4 words, colors, elements, variations).",
 		"image": "IMAGE / GRAPHIC POST (for Instagram and Facebook). Leave script empty (format blank, no beats). Fill design: format (the best fit for this topic: single image, carousel, infographic or quote card), slides (for a carousel 5-7 items, otherwise 1 item: headline = the exact words, body = supporting text, visual = what to draw or photograph), layout (composition described precisely, based on what the winning thumbnails have in common), text (the exact words on the cover image, max 8 words), colors (named colours with contrast advice taken from the winners), elements (5 specific visual elements), variations (3 alternative concepts). Base the design on the winning thumbnails you can see and their titles.",
 	}[in.Kind]
-	prompt := fmt.Sprintf(`You are a short-form and YouTube content strategist. Below are the best-performing recent YouTube videos on the topic "%s", with real numbers. A ratio above 2x means the video reached far beyond what its channel normally gets, so its format is replicable.
+	prompt := fmt.Sprintf(`You are a short-form and YouTube content strategist. Below are the best-performing recent YouTube videos on the exact topic "%s", with real numbers. A ratio above 2x means the video reached far beyond what its channel normally gets, so its format is replicable.
+EXACT SUBJECT LOCK:
+- Topic: %s
+- Draft title: %s
+- Draft description: %s
+- Audience/location: %s
+Every hook, scene, title, on-screen line and call to action must stay about this exact subject and audience. Do not switch to generic social-media advice, a different product, or an unrelated headline. Do not invent facts, prices, awards or customer claims.
 %s
 Task: work out what these winners share and create new content for the person's topic that follows the same proven structure WITHOUT copying any wording, scenes or thumbnails. Never invent facts, statistics, prices or claims about products. Write all spoken text, titles and on-screen text in the same language as the topic.
 Deliverable type: %s
 Return JSON only with keys: patterns (4-6 short, specific observations that appear in several winners: hook style, title formula, length, pacing, visual style, topic angle), perVideo (array of {id, why}: one sentence on why that video worked, using its numbers), titles (5 new title options following the winning title formulas), script (as described), design (as described).`,
-		in.Topic, sb.String(), form)
+		in.Topic, clip(in.Topic, 200), clip(in.Title, 150), clip(in.Description, 800), clip(in.Audience, 150), sb.String(), form)
 	var txt string
 	if in.Kind != "short" {
 		// let the AI look at the winning thumbnails so the design advice is based on what they really look like

@@ -314,7 +314,7 @@ func (s *server) optimize(w http.ResponseWriter, r *http.Request) {
 		label = "short-form social video"
 	}
 	var real []string
-	if pl == "post" || pl == "youtube" || pl == "instagram" || pl == "tiktok" || pl == "yt_short" || pl == "ig_reel" {
+	if pl == "youtube" || pl == "yt_short" {
 		tctx, tcancel := context.WithTimeout(r.Context(), 12*time.Second)
 		real = ytTopTags(tctx, firstNonEmpty(title, in.Topic))
 		tcancel()

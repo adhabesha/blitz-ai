@@ -1,8 +1,7 @@
 import{h,add,api,copyBox}from"./ui.js";
 
 const TYPES={
-  short:{label:"Short / Reel",hint:"Vertical video (9:16), up to about 3 minutes. Goes to YouTube Shorts, TikTok, Facebook Reels and Instagram Reels.",accept:"video/mp4,video/quicktime",plats:["youtube","tiktok","facebook","instagram","telegram"]},
-  reel:{label:"Reel / Short",hint:"Choose Reel, Short or TikTok explicitly. A Reel is never sent as a normal video.",accept:"video/mp4,video/quicktime",plats:["tiktok","facebook","instagram","telegram"]},
+  short:{label:"Short / Reel",hint:"Vertical short video (9:16). Choose the exact format separately for each platform below.",accept:"video/mp4,video/quicktime",plats:["youtube","tiktok","facebook","instagram","telegram"]},
   video:{label:"Normal video",hint:"Landscape or square video. Goes to YouTube, Facebook and Instagram (Instagram publishes all videos as Reels).",accept:"video/mp4,video/quicktime",plats:["youtube","facebook","instagram","telegram"]},
   image:{label:"Image",hint:"JPG works everywhere (Instagram does not accept PNG through its API). Goes to Facebook and Instagram.",accept:"image/jpeg,image/png",plats:["facebook","instagram","telegram"]},
   gif:{label:"GIF",hint:"Animated GIF. YouTube and Instagram cannot be used for this format.",accept:"image/gif",plats:["facebook","telegram"]}
@@ -43,11 +42,12 @@ export function mountPublish(root,a,hooks){
   ui.title=h("input");ui.title.maxLength=100;ui.title.placeholder="Title (YouTube and Facebook)";
   ui.cap=h("textarea");ui.cap.rows=6;ui.cap.maxLength=4000;ui.cap.placeholder="Caption / description. Add hashtags at the end.";
   ui.topic=h("input");ui.topic.placeholder="What is it about? (for AI caption)";
+  ui.region=h("input");ui.region.placeholder="Audience / location, e.g. UAE, Dubai, global";
   ui.ai=h("button","bz-btn ghost","Write title, caption and hashtags with AI");
   ui.ai.onclick=async()=>{
     if(!ui.topic.value.trim()){ui.msg.textContent="Type what the post is about first.";return}
     ui.ai.disabled=true;ui.msg.textContent="Writing…";
-    try{const r=await api("POST","/api/optimize",{platform:"post",topic:ui.topic.value,hashtagCount:+ui.hc.value});const o=r.result||{};
+    try{const r=await api("POST","/api/optimize",{platform:"post",topic:ui.topic.value,audience:ui.region.value,hashtagCount:+ui.hc.value});const o=r.result||{};
       ui.title.value=(o.titles||[])[0]||ui.title.value;ui.cap.value=((o.description||"")+((o.hashtags||[]).length?"\n\n"+o.hashtags.join(" "):"")).trim();
       ui.ai.dataset.src=(r.sourceTags||[]).length?"1":"";
       drawViral(o,r.sourceTags||[]);drawPlats();
@@ -55,7 +55,7 @@ export function mountPublish(root,a,hooks){
     catch(e){ui.msg.textContent=e.message}ui.ai.disabled=false};
   ui.opt=h("button","bz-btn","Optimize separately for every selected platform");ui.opt.title="Writes a different title, caption, hashtags and tags for each platform you ticked. Nothing is copied from one platform to another.";
   ui.opt.onclick=optimizeAll;ui.per=h("div","per-box");
-  ui.hc=h("select");for(const[v,t]of[[5,"5 hashtags"],[10,"10 hashtags (recommended mix)"],[15,"15 hashtags"]]){const o=h("option",null,t);o.value=v;if(v===10)o.selected=true;ui.hc.appendChild(o)}
+  ui.hc=h("select");for(const[v,t]of[[3,"Platform-safe mix (recommended)"],[5,"Up to 5"],[8,"Up to 8"],[10,"Up to 10"]]){const o=h("option",null,t);o.value=v;if(v===3)o.selected=true;ui.hc.appendChild(o)}
   ui.win=h("button","bz-btn ghost","Find winning examples and write the script");ui.win.onclick=findWinners;ui.winres=h("div","win-res");
   ui.viral=h("div","viral-box");ui.chk=h("div","viral-chk");
   ui.cap.oninput=drawPlats;ui.title.oninput=drawPlats;
@@ -76,7 +76,7 @@ export function mountPublish(root,a,hooks){
   ui.waChk=document.createElement("input");ui.waChk.type="checkbox";const wl=h("label","pub-wa");wl.style.cssText="display:flex;gap:8px;align-items:center;margin:8px 0";add(wl,ui.waChk,h("span",null,"Also share to a WhatsApp group when I press Publish (not for scheduled posts: a person has to tap send in WhatsApp)"));
   ui.go.onclick=async()=>{if(ui.waChk.checked&&!ui.when.value)shareWA();submit()};
   ui.msg=h("p","bz-mut");ui.bar=h("div","pubbar");ui.barI=h("i");ui.bar.appendChild(ui.barI);ui.bar.hidden=true;ui.jobs=h("div","pub-jobs");ui.sched=h("div","pub-sched");
-  add(w,ui.seg,ui.hint,lab("File",ui.file),ui.prev,f,lab("Caption / description",ui.cap),lab("Topic for AI (optional)",ui.topic),lab("How many hashtags",ui.hc),ui.ai,ui.opt,ui.per,ui.win,ui.winres,ui.viral,ui.chk,h("h4",null,"Post to"),ui.plats,ui.tt,wl,ui.go,ui.paused,ui.wa,ui.bar,ui.msg,ui.jobs,ui.sched);
+  add(w,ui.seg,ui.hint,lab("File",ui.file),ui.prev,f,lab("Caption / description",ui.cap),lab("Topic for AI (optional)",ui.topic),lab("Audience / location (optional)",ui.region),lab("Hashtag limit",ui.hc),ui.ai,ui.opt,ui.per,ui.win,ui.winres,ui.viral,ui.chk,h("h4",null,"Post to"),ui.plats,ui.tt,wl,ui.go,ui.paused,ui.wa,ui.bar,ui.msg,ui.jobs,ui.sched);
   drawType();
   setTimeout(()=>{refresh().catch(()=>{})},0); // also load connections right away, in case the tab was opened before this page finished loading
   return refresh;
@@ -148,7 +148,12 @@ function drawPlats(){
 
 
 /* ---------- Separate optimisation per platform ---------- */
-const PAPI=p=>p==="youtube"?(type==="short"?"yt_short":"youtube"):p==="instagram"?"ig_reel":p;
+const PAPI=p=>{
+  if(p==="youtube")return formats[p]==="short"?"yt_short":"youtube";
+  if(p==="instagram")return formats[p]==="reel"?"ig_reel":"instagram";
+  if(p==="tiktok")return "tiktok";
+  return p;
+};
 const PLABEL={youtube:()=>type==="short"?"YouTube Short":"YouTube video",instagram:()=>"Instagram Reel",tiktok:()=>"TikTok",facebook:()=>"Facebook",telegram:()=>"Telegram"};
 async function optimizeAll(){
   const list=[...plats];
@@ -162,7 +167,7 @@ async function optimizeAll(){
     try{
       const hcp=p==="instagram"?Math.min(hc,8):p==="tiktok"?Math.min(hc,5):p==="telegram"?2:p==="facebook"?3:p==="youtube"?3:hc;
       let r;
-      try{r=await api("POST","/api/optimize",{platform:PAPI(p),topic,hashtagCount:hcp})}
+      try{r=await api("POST","/api/optimize",{platform:PAPI(p),topic,title:ui.title.value,description:ui.cap.value,audience:ui.region.value,hashtagCount:hcp})}
       catch(e){await sleep(4000);r=await api("POST","/api/optimize",{platform:PAPI(p),topic,hashtagCount:hcp})}
       const o=r.result||{},tags=(o.hashtags||[]).map(x=>x.startsWith("#")?x:"#"+x);
       let cap=(o.description||"").trim();
@@ -207,7 +212,7 @@ async function findWinners(){
   const topic=(ui.topic.value||ui.title.value||"").trim();
   if(!topic){ui.msg.textContent="Type what the post is about in the Topic box first.";return}
   ui.win.disabled=true;ui.winres.innerHTML="";ui.winres.appendChild(h("p","bz-mut","Finding what is working right now"+(type==="image"?" and studying the designs":"")+". This can take up to a minute for unusual topics…"));
-  try{drawWinners(await api("POST","/api/viral/research",{topic,kind:type}),topic)}
+  try{drawWinners(await api("POST","/api/viral/research",{topic,title:ui.title.value,description:ui.cap.value,audience:ui.region.value,kind:type}),topic)}
   catch(e){ui.winres.innerHTML="";ui.winres.appendChild(h("p","bz-err",e.message))}
   ui.win.disabled=false;
 }
@@ -267,9 +272,18 @@ function drawWinners(r,topic){
     box.appendChild(h("h4",null,"See what is trending live on the other platforms"));
     const L=[["TikTok",t=>"https://www.tiktok.com/tag/"+encodeURIComponent(t)],["Instagram",t=>"https://www.instagram.com/explore/tags/"+encodeURIComponent(t)+"/"],["Facebook",t=>"https://www.facebook.com/hashtag/"+encodeURIComponent(t)],["YouTube",t=>"https://www.youtube.com/hashtag/"+encodeURIComponent(t)]];
     const wrap=h("div","chips");
-    for(const[n,f]of L)for(const t of tags){const a2=h("a","chip","#"+t+" on "+n);a2.href=f(t);a2.target="_blank";a2.rel="noopener";wrap.appendChild(a2)}
+    for(const[n,f]of L)for(const raw of tags){const t=raw.replace(/^#/,"").replace(/\s+/g,"");const a2=h("a","chip","#"+t+" on "+n);a2.href=f(t);a2.target="_blank";a2.rel="noopener";wrap.appendChild(a2)}
     box.appendChild(wrap);
   }
+  box.appendChild(h("h4",null,"Native trend research"));
+  const native=h("div","chips");
+  for(const[n,u]of[
+    ["TikTok Creative Center","https://ads.tiktok.com/business/creativecenter/inspiration/popular/hashtag/pc/en"],
+    ["YouTube Studio Trends","https://studio.youtube.com"],
+    ["Instagram Explore","https://www.instagram.com/explore/tags/"+encodeURIComponent(topic.replace(/\s+/g,""))+"/"],
+    ["Facebook Search","https://www.facebook.com/search/top?q="+encodeURIComponent(topic)]
+  ]){const a=h("a","chip",n);a.href=u;a.target="_blank";a.rel="noopener";native.appendChild(a)}
+  box.appendChild(native);
   box.appendChild(h("p","bz-mut pub-note","Real performance numbers come from YouTube. TikTok, Instagram and Facebook don't share their top content by topic with apps, so use the links to see it live. Use the winners as a model for structure and style. Make your own version and don't copy their wording or visuals."));
 }
 
@@ -285,8 +299,8 @@ function drawViral(o,src){
   const t=o.tagTiers||{},names={broad:"Broad",mid:"Mid-size",niche:"Niche",micro:"Micro",trending:"Trending"};
   const lines=Object.keys(names).filter(k=>(t[k]||[]).length).map(k=>names[k]+": "+t[k].join(" "));
   if(lines.length){ui.viral.appendChild(h("p","bz-mut","Hashtag mix (a pyramid of popular to very specific tags, so you can rank in small searches and still be found in big ones):"));for(const l of lines)ui.viral.appendChild(h("p","bz-mut pub-note",l))}
-  if(src.length)ui.viral.appendChild(h("p","bz-mut pub-note","Based on tags used by the most-viewed recent YouTube videos on your topic: "+src.slice(0,12).join(" ")));
-  else ui.viral.appendChild(h("p","bz-mut pub-note","Tags are AI-written. Add YOUTUBE_API_KEY in the admin console so they are based on real top-video tags."));
+  if(src.length)ui.viral.appendChild(h("p","bz-mut pub-note","YouTube search tags: "+src.slice(0,12).join(" ")));
+  ui.viral.appendChild(h("p","bz-mut pub-note","Hashtags below are normalized separately for each selected platform. For live reach, verify rising regional tags in TikTok Creative Center and Instagram/Facebook native search."));
   for(const n of o.notes||[])ui.viral.appendChild(h("p","bz-mut pub-note","Test next: "+n));
 }
 function drawCheck(){
