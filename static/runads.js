@@ -1,4 +1,4 @@
-import{h,add,api}from"./ui.js";
+import{h,add,api,offeringIDs}from"./ui.js";
 let auth,ui={},onPerf=null,created=null,workspace=null;
 export function mountRunAds(root,a,perf,hooks){
   workspace=hooks;
@@ -60,7 +60,7 @@ async function create(){
   try{
     const company=localStorage.getItem("ficx.co");
     const tok=await auth.currentUser.getIdToken();
-    const r=await fetch("/api/ads/launch",{method:"POST",headers:{Authorization:"Bearer "+tok,...(company?{"X-Company":company}:{})},body:fd});
+    const r=await fetch("/api/ads/launch",{method:"POST",headers:{Authorization:"Bearer "+tok,...(company?{"X-Company":company,"X-Offerings":offeringIDs(company)}:{})},body:fd});
     if(!r.ok)throw new Error(await r.text());
     created=await r.json();created.name=fd.get("name").trim().slice(0,80);
     workspace?.created(created);ui.msg.textContent="Created. Review it, then activate.";drawCreated();

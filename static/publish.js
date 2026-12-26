@@ -1,4 +1,4 @@
-import{h,add,api,copyBox}from"./ui.js";
+import{h,add,api,copyBox,offeringIDs}from"./ui.js";
 
 const TYPES={
   short:{label:"Short / Reel",hint:"Vertical short video (9:16). Choose the exact format separately for each platform below.",accept:"video/mp4,video/quicktime",plats:["youtube","tiktok","facebook","instagram","telegram"]},
@@ -410,7 +410,7 @@ async function submit(){
     const company=localStorage.getItem("ficx.co");
     const tok=await auth.currentUser.getIdToken();
     const id=await new Promise((res,rej)=>{
-      const x=new XMLHttpRequest();x.open("POST","/api/publish");x.setRequestHeader("Authorization","Bearer "+tok);if(company)x.setRequestHeader("X-Company",company);
+      const x=new XMLHttpRequest();x.open("POST","/api/publish");x.setRequestHeader("Authorization","Bearer "+tok);if(company)x.setRequestHeader("X-Company",company);if(offeringIDs(company))x.setRequestHeader("X-Offerings",offeringIDs(company));
       x.upload.onprogress=e=>{if(e.lengthComputable){const p=Math.round(e.loaded/e.total*100);ui.barI.style.width=p+"%";ui.msg.textContent="Uploading to ficx… "+p+"%"}};
       x.onload=()=>{if(x.status<300){try{res(JSON.parse(x.responseText).id)}catch(e){rej(new Error("Unexpected reply"))}}else rej(new Error(x.responseText||("Upload failed ("+x.status+")")))};
       x.onerror=()=>rej(new Error("The connection dropped while uploading. Try again, or use a smaller file."));x.send(fd)});

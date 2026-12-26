@@ -262,6 +262,12 @@ func (s *server) adsLaunch(w http.ResponseWriter, r *http.Request) {
 		step("campaign", err)
 		return
 	}
+	ids := selected(ctx).IDs
+	if _, err := s.db.Collection("users").Doc(uid).Collection("campaigns").Doc(camp.ID).Set(ctx, map[string]any{"offering_id": ids, "name": name, "createdAt": time.Now()}); err != nil {
+		fail("Meta created a paused campaign, but its details could not be saved. Check Ads Manager before retrying.")
+		return
+	}
+	link = campaignLink(link, camp.ID, ids)
 	tgt := map[string]any{"geo_locations": map[string]any{"countries": countries}, "age_min": ageMin, "age_max": ageMax, "targeting_automation": map[string]any{"advantage_audience": 0}}
 	switch f("gender") {
 	case "male":

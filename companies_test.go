@@ -108,6 +108,23 @@ func TestCompanyFirestore(t *testing.T) {
 		saved["step"] != float64(1) || len(saved["offerings"].([]any)) != len(setup.Offerings) {
 		t.Fatal("company setup was lost or crossed companies")
 	}
+	items := choices(first)
+	if len(items) == 0 {
+		t.Fatal("missing active offerings")
+	}
+	req := httptest.NewRequest("POST", "/", nil)
+	req.Header.Set("X-Offerings", items[0].ID)
+	if selectOfferings(req, first) != nil || selectOfferings(req, second) == nil {
+		t.Fatal("invalid company selection")
+	}
+	lid, _, err := s.crmAddLead(req.Context(), wid, map[string]any{"cid": a, "name": "Tagged"}, owner, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tagged, err := ws.Collection("leads").Doc(lid).Get(ctx)
+	if err != nil || sv(tagged.Data(), "offering_id") != items[0].ID {
+		t.Fatal("lead offering lost", err)
+	}
 	id, _ := s.applyReply(ctx, wid, b, "same@example.test", "interested", "reply", true)
 	lead, err := ws.Collection("leads").Doc(id).Get(ctx)
 	if err != nil || sv(lead.Data(), "cid") != b {
@@ -124,9 +141,14 @@ func TestCompanyFirestore(t *testing.T) {
 	if state, err := c.load(); err != nil || state != "ok" || c.cid != a {
 		t.Fatal("missing header did not enforce assignment", state, err)
 	}
-	if rows := c.list("leads"); len(rows) != 1 || sv(rows[0], "cid") != a {
+	if rows := c.list("leads"); len(rows) != 2 || sv(rows[0], "cid") != a || sv(rows[1], "cid") != a {
 		t.Fatal("wrong leads", len(rows))
 	}
+	c.ctx = req.Context()
+	if rows := c.list("leads"); len(rows) != 1 || sv(rows[0], "id") != lid {
+		t.Fatal("wrong offering filter")
+	}
+	c.ctx = ctx
 	c.cid = b
 	if state, _ := c.load(); state == "ok" {
 		t.Fatal("switched outside assignment")

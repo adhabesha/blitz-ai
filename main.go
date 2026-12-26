@@ -282,7 +282,7 @@ func (s *server) reports(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var rep Report
-		if d.DataTo(&rep) == nil {
+		if d.DataTo(&rep) == nil && matchesOffering(r.Context(), rep.OfferingID) {
 			rep.ID = d.Ref.ID
 			out = append(out, rep)
 		}
@@ -375,6 +375,7 @@ func (s *server) evaluate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Evaluation failed. Try again.", 502)
 		return
 	}
+	rep.OfferingID = selected(ctx).IDs
 	rep.Kind = in.Kind
 	layoutReport(rep)
 	rep.Notes = append(rep.Notes, notes...)

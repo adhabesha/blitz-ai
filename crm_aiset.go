@@ -43,6 +43,9 @@ func (s *server) crmAI(w http.ResponseWriter, r *http.Request) {
 		if c.cid != "" && c.can("integrations", 'e') {
 			if _, data, ok := s.coDoc(c.ctx, c.uid, c.cid); ok {
 				out["companyId"], out["setup"] = c.cid, data["setup"]
+				if data["setup"] != nil {
+					out["setup"] = profile(data)
+				}
 				out["name"], out["website"] = data["name"], data["website"]
 			}
 		}

@@ -115,6 +115,7 @@ func aiPauseFor(id string, d time.Duration) {
 
 // aiText sends one text prompt through the provider chain and returns JSON text.
 func (s *server) aiText(ctx context.Context, prompt string) (string, error) {
+	prompt += selected(ctx).Prompt
 	order := aiOrder()
 	if len(order) == 0 {
 		return "", errors.New("AI is not set up (add a Gemini key, or Groq, Cerebras, OpenRouter, Mistral, Claude, Grok or OpenAI)")

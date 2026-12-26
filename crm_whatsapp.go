@@ -248,6 +248,11 @@ func (s *server) waEvents(body []byte) {
 				f := map[string]any{"name": clip(name, 120), "phone": "+" + m.From, "cid": sv(d.Data(), "cid"), "source": "wa_dm", "sourceRef": "wa_dm:" + m.From}
 				if label := campaignInMessage(text); label != "" {
 					f["campaign"] = label
+					if _, part, ok := strings.Cut(text, "[offers:"); ok {
+						if ids, _, closed := strings.Cut(part, "]"); closed && offeringIDs.MatchString(ids) {
+							f["offering_id"] = ids
+						}
+					}
 				}
 				lid := s.crmInboundID(ctx, wid, f, "WhatsApp: "+ctext(text, 500))
 				s.crmFlow(ctx, flowEvent{company: sv(d.Data(), "cid"), wid: wid, tok: tok, pageID: pid, wa: true, sender: m.From, name: name, text: text, mid: m.ID, leadID: lid, voice: voice})

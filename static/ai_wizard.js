@@ -44,7 +44,7 @@ window.aiWizard = async function (api) {
     const company = pick(x.company, profile);
     const offerings = x.offerings.map(o => {
       if (typeof o?.name !== "string" || (o.active != null && typeof o.active !== "boolean")) throw Error("Check offering names and active flags.");
-      return {...pick(o,fields), active:o.active !== false};
+      return {...pick(o,fields), id:typeof o.id==="string"?o.id:"", active:o.active !== false};
     });
     for (const address of [company.website,...offerings.map(o=>o.url)]) {
       if (!address) continue;
@@ -135,7 +135,13 @@ window.aiWizard = async function (api) {
     inputs(p,setup,rules,true);
   }
   async function persist(index) {
-    if(companyMode) await post({setup:{...snapshot(),step:index}});
+    if(companyMode) {
+      const saved=await post({setup:{...snapshot(),step:index}});
+      if(saved?.offerings){
+        setup.offerings=saved.offerings;
+        box.onclose=()=>location.reload();
+      }
+    }
   }
   const copy = (label, value) => { const w = el("div"); w.append(el("b", label)); const i = el("input", "", field); i.readOnly = true; i.value = value || "(ask your admin)"; const b = el("button", "Copy"); b.onclick = () => { navigator.clipboard.writeText(i.value); b.textContent = "Copied" }; w.append(i, b); return w };
 
@@ -174,7 +180,7 @@ window.aiWizard = async function (api) {
       if (companyMode) p.append(button("Add company and active offerings to knowledge",()=>{
         const lines = obj => Object.entries(obj).filter(([,v])=>v && String(v).trim())
           .map(([k,v])=>k+" — "+v).join("\n");
-        const active = setup.offerings.filter(o=>o.active).map(({active,...o})=>lines(o));
+        const active = setup.offerings.filter(o=>o.active).map(({active,id,...o})=>lines(o));
         t.value = info = [info,lines(setup.company),...active].filter(Boolean).join("\n\n");
       }));
       p.append(t, s);

@@ -196,6 +196,9 @@ func (s *server) crmHook(w http.ResponseWriter, r *http.Request) {
 		"utmSource": clip(str("utm_source"), 80), "utmMedium": clip(str("utm_medium"), 80), "adName": clip(str("utm_content"), 160),
 		"campaign": clip(str("utm_campaign", "campaign"), 160), "formName": clip(firstNonEmptyStr(str("form", "page"), r.Header.Get("Referer")), 160),
 	}
+	if ids := str("offering_id"); offeringIDs.MatchString(ids) {
+		f["offering_id"] = ids
+	}
 	if s := clip(str("source"), 40); s != "" {
 		f["source"] = strings.ToLower(strings.ReplaceAll(s, " ", "_"))
 	}
@@ -243,7 +246,7 @@ func (s *server) crmPublicForm(w http.ResponseWriter, r *http.Request) {
 <input class="hp" name="hp" tabindex="-1" autocomplete="off"><button>Send</button><div class="m" id="m"></div></form>
 <script>document.getElementById("f").onsubmit=async e=>{e.preventDefault();const m=document.getElementById("m"),d=Object.fromEntries(new FormData(e.target));d.source="web_form";d.form="Ficx hosted form";
 const q=new URLSearchParams(location.search);
-for(const k of ["utm_source","utm_medium","utm_campaign","utm_content"])d[k]=q.get(k)||"";
+for(const k of ["utm_source","utm_medium","utm_campaign","utm_content","offering_id"])d[k]=q.get(k)||"";
 const company=q.get("c");
 if(!d.email&&!d.phone){m.textContent="Please enter an email or a phone number.";return}
 try{const r=await fetch("/api/crm/hook/%[2]s/%[3]s"+(company?"?c="+encodeURIComponent(company):""),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(d)});if(!r.ok)throw new Error(await r.text());e.target.innerHTML="<h1>Thank you!</h1><p>We received your message and will contact you soon.</p>"}catch(x){m.textContent=x.message||"Something went wrong."}}</script></body></html>`,
@@ -479,7 +482,7 @@ func (s *server) crmMetaSync(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 70*time.Second)
 	defer cancel()
 	it := s.db.Collection("crm_pages").Where("wid", "==", c.wid).Documents(ctx)
-	type pg struct{ id, name, cid string }
+	type pg struct{ id, name, cid, owner string }
 	var pages []pg
 	for {
 		d, err := it.Next()
@@ -487,7 +490,7 @@ func (s *server) crmMetaSync(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		if sv(d.Data(), "kind") == "facebook" && c.inCo(d.Data()) {
-			pages = append(pages, pg{d.Ref.ID, sv(d.Data(), "name"), sv(d.Data(), "cid")})
+			pages = append(pages, pg{d.Ref.ID, sv(d.Data(), "name"), sv(d.Data(), "cid"), sv(d.Data(), "ownerUid")})
 		}
 	}
 	it.Stop()
@@ -523,7 +526,7 @@ func (s *server) crmMetaSync(w http.ResponseWriter, r *http.Request) {
 			}
 			for _, l := range ls.Data {
 				seen++
-				_, dup, err := s.crmAddLeadMeta(ctx, c.wid, l, fm.Name, p.cid)
+				_, dup, err := s.crmAddLeadMeta(ctx, c.wid, l, fm.Name, p.cid, p.owner)
 				if err == nil && !dup {
 					added++
 				}
@@ -534,12 +537,19 @@ func (s *server) crmMetaSync(w http.ResponseWriter, r *http.Request) {
 	jsonOut(w, map[string]any{"added": added, "checked": seen, "warnings": warn})
 }
 
-func (s *server) crmAddLeadMeta(ctx context.Context, wid string, l metaLead, form, cid string) (string, bool, error) {
+func (s *server) crmAddLeadMeta(ctx context.Context, wid string, l metaLead, form, cid, account string) (string, bool, error) {
 	fd := l.FieldData
+	// A sync may fetch several campaigns. Use the original campaign, not the current view.
+	ids := ""
+	if account != "" && l.CampaignID != "" && !strings.Contains(l.CampaignID, "/") {
+		if d, err := s.db.Collection("users").Doc(campaignOwner(account, cid)).Collection("campaigns").Doc(l.CampaignID).Get(ctx); err == nil {
+			ids = sv(d.Data(), "offering_id")
+		}
+	}
 	name := firstNonEmptyStr(fieldVal(fd, "full_name", "name"), strings.TrimSpace(fieldVal(fd, "first_name")+" "+fieldVal(fd, "last_name")))
 	f := map[string]any{
 		"name": clip(name, 120), "email": clip(fieldVal(fd, "email"), 160), "phone": clip(fieldVal(fd, "phone_number", "phone"), 40), "company": clip(fieldVal(fd, "company_name", "company"), 120),
-		"city": clip(fieldVal(fd, "city"), 80), "cid": cid, "campaignId": l.CampaignID, "source": "meta_lead_ad", "sourceRef": "meta:" + l.ID, "campaign": clip(l.CampaignName, 160), "adName": clip(l.AdName, 160), "formName": clip(form, 160),
+		"offering_id": ids, "city": clip(fieldVal(fd, "city"), 80), "cid": cid, "campaignId": l.CampaignID, "source": "meta_lead_ad", "sourceRef": "meta:" + l.ID, "campaign": clip(l.CampaignName, 160), "adName": clip(l.AdName, 160), "formName": clip(form, 160),
 	}
 	if sv(f, "name") == "" {
 		f["name"] = firstNonEmptyStr(sv(f, "email"), sv(f, "phone"), "Meta lead")
@@ -634,7 +644,7 @@ func (s *server) crmMetaEvents(body []byte) {
 				json.Unmarshal(ch.Value, &v)
 				var l metaLead
 				if v.LeadgenID != "" && getJSON(ctx, "https://graph.facebook.com/v21.0/"+v.LeadgenID+"?"+url.Values{"fields": {"id,created_time,field_data,ad_name,campaign_name,campaign_id,form_id"}, "access_token": {tok}}.Encode(), &l) == nil {
-					s.crmAddLeadMeta(ctx, wid, l, "", company)
+					s.crmAddLeadMeta(ctx, wid, l, "", company, sv(page.Data(), "ownerUid"))
 				}
 			case "feed", "comments":
 				var v struct {

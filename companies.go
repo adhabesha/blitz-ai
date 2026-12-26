@@ -30,6 +30,7 @@ import (
 var reCID = regexp.MustCompile(`^[a-f0-9]{8,16}$`)
 
 type coInfo struct {
+	data    map[string]any
 	Name    string
 	UseMain bool
 	Owner   string // whose accounts the company uses: the person who created it
@@ -66,13 +67,13 @@ func (s *server) companyInfo(ctx context.Context, real, cid string) (coInfo, boo
 	ok := false
 	if d, err := s.db.Collection("users").Doc(real).Collection("companies").Doc(cid).Get(ctx); err == nil {
 		x := d.Data()
-		info = coInfo{Name: sv(x, "name"), Owner: real}
+		info = coInfo{data: x, Name: sv(x, "name"), Owner: real}
 		info.UseMain, _ = x["useMain"].(bool)
 		ok = true
 	} else if wid := s.userWID(ctx, real); wid != "" {
 		if d, err := s.crmWS(wid).Collection("brands").Doc(cid).Get(ctx); err == nil && coRoles[s.workspaceRole(ctx, wid, real)] {
 			x := d.Data()
-			info = coInfo{Name: sv(x, "name"), Owner: firstNonEmptyStr(sv(x, "owner"), real)}
+			info = coInfo{data: x, Name: sv(x, "name"), Owner: firstNonEmptyStr(sv(x, "owner"), real)}
 			info.UseMain, _ = x["useMain"].(bool)
 			info.Shared = info.Owner != real
 			ok = true
@@ -95,6 +96,9 @@ func (s *server) uid(r *http.Request) (string, error) {
 	info, ok := s.companyInfo(r.Context(), real, cid)
 	if !ok {
 		return "", errors.New("unknown company")
+	}
+	if err := selectOfferings(r, info.data); err != nil {
+		return "", err
 	}
 	return campaignOwner(info.Owner, cid), nil
 }
@@ -140,7 +144,7 @@ func (s *server) workspaceGet(w http.ResponseWriter, r *http.Request) {
 		}
 		x := d.Data()
 		useMain, _ := x["useMain"].(bool)
-		out = append(out, map[string]any{"id": d.Ref.ID, "name": sv(x, "name"), "website": sv(x, "website"), "industry": sv(x, "industry"), "useMain": useMain, "createdAt": x["createdAt"]})
+		out = append(out, map[string]any{"offerings": choices(x), "id": d.Ref.ID, "name": sv(x, "name"), "website": sv(x, "website"), "industry": sv(x, "industry"), "useMain": useMain, "createdAt": x["createdAt"]})
 	}
 	if wid := s.userWID(r.Context(), uid); wid != "" {
 		role := s.workspaceRole(r.Context(), wid, uid)
@@ -163,7 +167,7 @@ func (s *server) workspaceGet(w http.ResponseWriter, r *http.Request) {
 				}
 				x := d.Data()
 				useMain, _ := x["useMain"].(bool)
-				out = append(out, map[string]any{"id": d.Ref.ID, "name": sv(x, "name"), "website": sv(x, "website"), "industry": sv(x, "industry"), "useMain": useMain, "createdAt": x["createdAt"], "shared": true})
+				out = append(out, map[string]any{"offerings": choices(x), "id": d.Ref.ID, "name": sv(x, "name"), "website": sv(x, "website"), "industry": sv(x, "industry"), "useMain": useMain, "createdAt": x["createdAt"], "shared": true})
 			}
 		}
 	}

@@ -55,6 +55,9 @@ func (s *server) geminiParts(ctx context.Context, parts []any) (string, error) {
 	if env("GEMINI_API_KEY") == "" {
 		return "", errors.New("Looking at images needs a Gemini key (GEMINI_API_KEY)")
 	}
+	if extra := selected(ctx).Prompt; extra != "" {
+		parts = append(parts, map[string]string{"text": extra})
+	}
 	return s.geminiCall(ctx, parts)
 }
 
@@ -101,7 +104,7 @@ func (s *server) geminiCall(ctx context.Context, parts []any) (string, error) {
 // Search grounding can't be combined with forced JSON output, so the caller extracts the JSON from the text.
 func (s *server) geminiSearch(ctx context.Context, model, prompt string) (string, error) {
 	body, _ := json.Marshal(map[string]any{
-		"contents": []any{map[string]any{"parts": []any{map[string]string{"text": prompt}}}},
+		"contents": []any{map[string]any{"parts": []any{map[string]string{"text": prompt + selected(ctx).Prompt}}}},
 		"tools":    []any{map[string]any{"google_search": map[string]any{}}},
 	})
 	url := "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent"

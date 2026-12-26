@@ -22,6 +22,7 @@ import (
 )
 
 type pubSpec struct {
+	OfferingID                               string `json:"offering_id"`
 	Type, Title, Caption, Privacy, Path, Ext string
 	Platforms                                []string
 	Schedule                                 *time.Time
@@ -246,7 +247,7 @@ func (s *server) publish(w http.ResponseWriter, r *http.Request) {
 		fail("The file doesn't match the post type (shorts, reels and normal videos need MP4/MOV).")
 		return
 	}
-	sp := pubSpec{Type: typ, Title: strings.TrimSpace(fields["title"]), Caption: strings.TrimSpace(fields["caption"]), Privacy: fields["privacy"], Path: path, Ext: ext, Size: size}
+	sp := pubSpec{OfferingID: selected(r.Context()).IDs, Type: typ, Title: strings.TrimSpace(fields["title"]), Caption: strings.TrimSpace(fields["caption"]), Privacy: fields["privacy"], Path: path, Ext: ext, Size: size}
 	if sp.Privacy != "public" && sp.Privacy != "unlisted" {
 		sp.Privacy = "private"
 	}
@@ -356,6 +357,10 @@ func (s *server) publish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := randHex(8)
+	if _, err := s.db.Collection("users").Doc(uid).Collection("posts").Doc(id).Set(r.Context(), map[string]any{"offering_id": sp.OfferingID, "platforms": sp.Platforms, "createdAt": job.Created, "title": cut(firstNonEmpty(sp.Title, sp.Caption), 80)}); err != nil {
+		fail("Could not save post details. Try again.")
+		return
+	}
 	jobs.Lock()
 	for k, j := range jobs.m {
 		if time.Since(j.Created) > 3*time.Hour {

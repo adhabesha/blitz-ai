@@ -158,7 +158,7 @@ func (s *server) pageForCampaign(w http.ResponseWriter, r *http.Request, c *crmR
 			}
 			update["live"] = true
 			update["wid"] = c.wid
-			if err := tx.Set(live, map[string]any{"wid": c.wid, "cid": c.cid, "owner": owner, "tag": plan.Tag, "revision": version, "design": string(raw)}); err != nil {
+			if err := tx.Set(live, map[string]any{"wid": c.wid, "cid": c.cid, "owner": owner, "tag": plan.Tag, "offering_id": sv(camp.Data(), "offering_id"), "revision": version, "design": string(raw)}); err != nil {
 				return err
 			}
 		case "pause":
@@ -294,6 +294,7 @@ func (s *server) hostedPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func tagLead(lead map[string]any, v url.Values, data map[string]any, id string) {
+	lead["offering_id"] = sv(data, "offering_id")
 	lead["cid"], lead["campaign"] = sv(data, "cid"), sv(data, "tag")
 	lead["utmSource"] = clip(v.Get("utm_source"), 80)
 	lead["utmMedium"] = clip(v.Get("utm_medium"), 80)

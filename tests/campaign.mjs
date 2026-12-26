@@ -1,7 +1,8 @@
 // Exercise the real dashboard modules against synthetic accounts. No live provider calls.
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
-import {chromium} from "playwright-core";
+import {createRequire} from "node:module";
+const {chromium}=createRequire(import.meta.url)("playwright-core");
 const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||"/usr/bin/google-chrome"});
 const company={id:"company-1",name:"Sample Studio",website:"https://company.test/book?ref=demo"};
 const account={id:"act_123456",name:"Example Ads",currency:"USD"};
@@ -324,6 +325,37 @@ try{
     await page.unroute("**/api/crm/chat/send");
   }
   console.log("Verified WhatsApp test sender guidance, draft retention and reply recovery on desktop and mobile.");
+  company.offerings=[
+    {id:"1111111111111111",name:"First service",url:"https://company.test/first",keywords:"first"},
+    {id:"2222222222222222",name:"Second service",keywords:"second"}
+  ];
+  await page.goto("https://ficx.test/dashboard");
+  await page.getByTitle("Choose offerings").click();
+  await page.getByLabel("First service").check();
+  await page.getByLabel("Second service").check();
+  const reports=page.waitForRequest(r=>r.url().endsWith("/api/reports"));
+  await page.getByRole("button",{name:"Apply",exact:true}).click();
+  await page.getByRole("button",{name:"2 offerings"}).waitFor();
+  assert.equal((await reports).headers()["x-offerings"],company.offerings.map(o=>o.id).join(","));
+  assert.equal(await page.locator("#seo-seed").inputValue(),"first, second");
+  assert.equal(await page.locator("#w-url").inputValue(),company.offerings[0].url);
+  pages.clear();
+  await page.locator('[data-kind="runadsgen"]').click();
+  await expectText("Use for ads");
+  await step(2);
+  await click("Tracking links");
+  const output=root.locator(".rg-copy textarea");
+  const target=new URL(await output.inputValue());
+  const ids=company.offerings.map(o=>o.id).join(",");
+  assert.equal(target.searchParams.get("offering_id"),ids);
+  assert.equal(target.pathname,"/first");
+  await root.getByLabel("Destination",{exact:true}).selectOption("whatsapp");
+  const phone=root.getByLabel("Business phone with country code");
+  await phone.fill("1234567890");
+  await phone.blur();
+  const chat=new URL(await output.inputValue());
+  assert.equal(chat.hostname,"wa.me");
+  assert(chat.searchParams.get("text").includes("[ficx:"+target.searchParams.get("utm_campaign")+"] [offers:"+ids+"]"));
   assert.deepEqual(errors,[]);
   console.log("Passed desktop and mobile campaign flow, company isolation and spending checks.");
 }catch(e){

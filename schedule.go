@@ -130,7 +130,7 @@ func (s *server) saveScheduled(ctx context.Context, uid string, sp pubSpec, plat
 	spec, _ := json.Marshal(sp)
 	id := randHex(10)
 	_, err := s.db.Collection(schedColl).Doc(id).Set(ctx, map[string]any{
-		"uid": uid, "when": sp.Schedule.UTC(), "status": "pending", "spec": string(spec),
+		"offering_id": sp.OfferingID, "uid": uid, "when": sp.Schedule.UTC(), "status": "pending", "spec": string(spec),
 		"plats": plats, "title": cut(firstNonEmpty(sp.Title, sp.Caption), 80), "created": time.Now().UTC(), "results": "",
 	})
 	return id, err

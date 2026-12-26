@@ -101,6 +101,7 @@ type AIInsights struct {
 }
 
 type Report struct {
+	OfferingID string         `json:"offering_id" firestore:"offering_id"`
 	ID         string         `json:"id" firestore:"-"`
 	Kind       string         `json:"kind" firestore:"kind"`
 	Target     string         `json:"target" firestore:"target"`

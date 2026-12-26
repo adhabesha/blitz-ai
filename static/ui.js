@@ -28,12 +28,15 @@ share:'<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="1
 };
 export function icon(n,size=18){const s=document.createElementNS("http://www.w3.org/2000/svg","svg");for(const[k,v]of Object.entries({viewBox:"0 0 24 24",width:size,height:size,fill:"none",stroke:"currentColor","stroke-width":2,"stroke-linecap":"round","stroke-linejoin":"round"}))s.setAttribute(k,v);s.innerHTML=ICONS[n]||"";return s}
 let authRef;export const setAuth=a=>{authRef=a};
+export function offeringIDs(company=localStorage.getItem("ficx.co")){
+  try{return company ? sessionStorage.getItem("ficx.offerings."+company)||"" : ""}catch{return ""}
+}
 export async function api(m,path,b,signal){
   if(!authRef.currentUser&&authRef.authStateReady)await authRef.authStateReady();
   if(!authRef.currentUser)throw new Error("Please sign in again.");
   const tok=await authRef.currentUser.getIdToken();
   const hd={Authorization:"Bearer "+tok,"Content-Type":"application/json"};
-  try{const co=localStorage.getItem("ficx.co");if(co)hd["X-Company"]=co}catch(e){}
+  try{const co=localStorage.getItem("ficx.co");if(co){hd["X-Company"]=co;const ids=offeringIDs(co);if(ids&&path!=="/api/workspace"&&path!=="/api/crm/ai")hd["X-Offerings"]=ids}}catch(e){}
   const r=await fetch(path,{method:m,headers:hd,body:b?JSON.stringify(b):undefined,signal});
   if(!r.ok){
     if(r.status===401&&!location.pathname.startsWith("/pending")){try{const a=await fetch("/api/approval",{headers:{Authorization:"Bearer "+tok},signal});if(a.ok&&!(await a.json()).approved){(window.top||window).location.href="/pending";return new Promise(()=>{})}}catch(e){}}

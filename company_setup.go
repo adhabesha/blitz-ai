@@ -32,6 +32,7 @@ type companySetup struct {
 }
 
 type offering struct {
+	ID          string `json:"id"`
 	Name        string `json:"name"`
 	Type        string `json:"type"`
 	URL         string `json:"url"`
@@ -61,6 +62,7 @@ func (s *server) saveCompanySetup(w http.ResponseWriter, c *crmReq, p *companySe
 		c.deny(w, "edit this company")
 		return
 	}
+	identify(p.Offerings)
 	co := &p.Company
 	co.Name = strings.TrimSpace(co.Name)
 	if co.Name == "" || len([]rune(co.Name)) > 80 || p.Step < 0 || p.Step > 7 {
@@ -84,7 +86,7 @@ func (s *server) saveCompanySetup(w http.ResponseWriter, c *crmReq, p *companySe
 		http.Error(w, "Could not save setup.", 500)
 		return
 	}
-	jsonOut(w, map[string]bool{"ok": true})
+	jsonOut(w, map[string]any{"ok": true, "offerings": p.Offerings})
 }
 
 func (s *server) draftOffering(w http.ResponseWriter, c *crmReq, address string) {

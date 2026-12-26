@@ -1,6 +1,6 @@
 // Modes and company workspaces (see companies.go).
 // ficx = analytics only · hybrid = analytics + CRM, shared · company = everything for one company.
-import{h,add,api}from"./ui.js";
+import{h,add,api,offeringIDs}from"./ui.js";
 const LS=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k)||"";if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v)}catch(e){}return""};
 export const coId=()=>LS("ficx.co");
 export const getMode=()=>LS("ficx.mode");
@@ -17,7 +17,12 @@ export async function loadWorkspace(){
   let id=coId();if(id&&!list.some(c=>c.id===id)){id="";LS("ficx.co",null)}
   const mode=w.mode||"hybrid";LS("ficx.mode",mode);
   if(mode==="company"&&!id&&list.length){const l=LS("ficx.lastco");id=list.some(c=>c.id===l)?l:list[0].id;LS("ficx.co",id)}
-  const c=list.find(x=>x.id===id);LS("ficx.coinfo",c?JSON.stringify(c):null);
+  const c=list.find(x=>x.id===id);
+  if(c){
+    const valid=selectedOfferings(c).map(o=>o.id).join(",");
+    if(valid!==offeringIDs(id))sessionStorage.setItem("ficx.offerings."+id,valid);
+  }
+  LS("ficx.coinfo",c?JSON.stringify(c):null);
   return{mode,companies:list,active:c||null}}
 
 function overlay(title,body,closable){
@@ -51,12 +56,45 @@ export function companyDialog(ws,co,goMode){
 
 const SEG=[["ficx","Analytics","Socials, SEO, ads and reports","Social & marketing specialists"],["hybrid","Hybrid","Analytics and CRM together","Managers & team leads"],["company","Company workspace","One company, everything in one place","Owners, CEOs & agencies"]];
 
+export function selectedOfferings(c=activeCompany()){
+  const ids=offeringIDs(c?.id).split(",");
+  return (c?.offerings||[]).filter(o=>ids.includes(o.id));
+}
+function offeringControl(host,c){
+  const chosen=selectedOfferings(c);
+  const button=h("button","bz-mini",chosen.length===1?chosen[0].name:chosen.length?chosen.length+" offerings":"Whole company");
+  button.title="Choose offerings";
+  button.style.cssText="max-width:160px;overflow:hidden;text-overflow:ellipsis";
+  button.onclick=()=>{
+    const body=h("div"), inputs=[];
+    const whole=h("button","bz-mini","Whole company");
+    whole.onclick=()=>inputs.forEach(i=>i.checked=false);
+    body.append(whole,h("p","bz-mut","Select one or more offerings. Leave all unchecked for the whole company."));
+    for(const o of c.offerings||[]){
+      const row=h("label"), input=h("input");
+      row.style.cssText="display:block;padding:8px;cursor:pointer";
+      input.type="checkbox";input.value=o.id;input.checked=chosen.includes(o);
+      inputs.push(input);row.append(input," "+o.name);body.append(row);
+    }
+    if(!inputs.length)body.append(h("p","bz-mut","Add active offerings in company setup."));
+    const apply=h("button","bz-btn","Apply");
+    apply.onclick=()=>{
+      const ids=inputs.filter(i=>i.checked).map(i=>i.value).join(",");
+      if(ids===offeringIDs(c.id)){dialog.remove();return}
+      sessionStorage.setItem("ficx.offerings."+c.id,ids);
+      location.reload();
+    };
+    body.append(apply);const dialog=overlay("Choose offerings",body,true);
+  };
+  host.append(button);
+}
 function companyControls(host,ws){
-  if(ws.mode==="ficx")return;
   const sel=h("select","ws-sel");sel.title="Company";
   if(ws.mode!=="company")sel.appendChild(new Option("All companies",""));
   for(const c of ws.companies)sel.appendChild(new Option(c.name+(c.shared?" (team)":""),c.id));
   sel.value=coId();sel.onchange=()=>{LS("ficx.co",sel.value||null);location.reload()};host.appendChild(sel);
+  if(ws.active)offeringControl(host,ws.active);
+  if(ws.mode==='ficx')return;
   const nb=h("button","bz-mini","+ New");nb.title="New company";nb.onclick=()=>companyDialog(ws,null,ws.mode==="company"?"company":"");host.appendChild(nb);
   if(ws.active){const eb=h("button","bz-mini","Edit");eb.onclick=()=>companyDialog(ws,ws.active);host.appendChild(eb);
     const db=h("button","bz-mini","\u00d7");db.title="Delete company";db.onclick=async()=>{if(!confirm("Delete "+ws.active.name+"? Accounts connected only to this company are disconnected. Its CRM records are kept and stay visible under All companies."))return;
@@ -97,6 +135,7 @@ export async function initWorkspace(page,{embed}={}){
   if(ws.mode==="company"&&page==="dashboard"){location.replace("/crm");return null}
   if(!pickedNow()&&ws.mode!=="company"&&coId()){LS("ficx.co",null);LS("ficx.coinfo",null);ws.active=null}
   if(!matchMedia("(max-width:760px)").matches)mountTopBar(ws);
+  else if(page==="dashboard"){const bar=h("div");workspaceBar(bar,ws);document.body.prepend(bar)}
   if(ws.mode==="company"&&!ws.companies.length)companyDialog(ws,null,"company");
   else if(!pickedNow())welcomePicker(ws,((window.FBUSER&&window.FBUSER.displayName)||"").split(" ")[0]);
   return ws}

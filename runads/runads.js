@@ -1,3 +1,4 @@
+import {offeringIDs} from "/static/ui.js";
 import * as L from "./logic.js";
 import { openSetup, mountPanels, loadGuides, guideFor } from "./setup.js";
 import { mountBooster } from "./booster.js";
@@ -218,7 +219,7 @@ function utmWidget() {
   const t = plan.tracks[state.track];
   [["base", "Page link", t.landing], ["source", "Source", "linkedin"], ["medium", "Medium", "paid_social"], ["campaign", "Campaign", "docad_checklist"], ["content", "Content (optional)", ""]].forEach(([k, l, v]) => { const i = $("input", "ra-in"); i.value = v; f[k] = i; const d = $("div"); add(d, $("label", null, l), i); add(g, d); });
   const out = $("textarea", "ra-in"); out.rows = 2; out.readOnly = true;
-  const up = () => { out.value = L.utmLink(f.base.value, f.source.value, f.medium.value, f.campaign.value, f.content.value); };
+  const up = () => { out.value = L.utmLink(f.base.value, f.source.value, f.medium.value, f.campaign.value, f.content.value); if(out.value&&offeringIDs()&&URL.canParse(out.value)){const u=new URL(out.value);u.searchParams.set("offering_id",offeringIDs());out.value=u.href} };
   Object.values(f).forEach(i => (i.oninput = up)); up(); add(w, g, out); return w;
 }
 function leadsheetWidget() {

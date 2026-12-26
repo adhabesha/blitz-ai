@@ -137,16 +137,22 @@ func (s *server) crmAuth(r *http.Request) (*crmReq, error) {
 		if !reCID.MatchString(h) {
 			return nil, errors.New("unknown company")
 		}
-		_, ok := s.companyInfo(r.Context(), t.UID, h)
+		info, ok := s.companyInfo(r.Context(), t.UID, h)
 		if !ok {
 			wid := s.userWID(c.ctx, c.uid)
 			if wid == "" || s.workspaceRole(c.ctx, wid, c.uid) != "agent" {
 				return nil, errors.New("unknown company")
 			}
-			if _, err := s.crmWS(wid).Collection("brands").Doc(h).Get(c.ctx); err != nil {
+			doc, err := s.crmWS(wid).Collection("brands").Doc(h).Get(c.ctx)
+			if err != nil {
 				return nil, errors.New("unknown company")
 			}
+			info.data = doc.Data()
 		}
+		if err := selectOfferings(r, info.data); err != nil {
+			return nil, err
+		}
+		c.ctx = r.Context()
 		c.cid = h
 	}
 	if fb, ok := t.Claims["firebase"].(map[string]any); ok {
@@ -372,7 +378,7 @@ func (c *crmReq) list(e string) []map[string]any {
 		}
 		x := d.Data()
 		x["id"] = d.Ref.ID
-		if c.sees(e, x) {
+		if c.sees(e, x) && (e != "leads" || matchesOffering(c.ctx, sv(x, "offering_id"))) {
 			out = append(out, x)
 		}
 	}
@@ -528,6 +534,7 @@ func (s *server) crmSave(w http.ResponseWriter, r *http.Request) {
 		}
 		switch e {
 		case "leads":
+			data["offering_id"] = selected(c.ctx).IDs
 			if sv(data, "status") == "" {
 				data["status"] = "new"
 			}
@@ -882,6 +889,9 @@ func matchingContact(ctx context.Context, col *firestore.CollectionRef, field, v
 // crmAddLead inserts a lead unless the same email, phone or source reference already exists in the workspace.
 // It returns the lead id and whether it was a duplicate (in which case a note is added to the existing lead).
 func (s *server) crmAddLead(ctx context.Context, wid string, f map[string]any, by, note string) (string, bool, error) {
+	if _, ok := f["offering_id"]; !ok {
+		f["offering_id"] = selected(ctx).IDs
+	}
 	col := s.crmWS(wid).Collection("leads")
 	for _, k := range []string{"email", "sourceRef"} {
 		if v := strings.ToLower(sv(f, k)); v != "" {
