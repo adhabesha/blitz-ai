@@ -257,7 +257,7 @@ func (s *server) crmPublicForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	fmt.Fprintf(w, `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Contact %[1]s</title>
+	fmt.Fprintf(w, `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="icon" type="image/png" sizes="32x32" href="/static/ficx-tab-72fc8858.png"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Contact %[1]s</title>
 <link rel="stylesheet" href="/static/glass.css"><link rel="stylesheet" href="/static/screens.css"><script>document.documentElement.dataset.theme=localStorage.getItem("bz-theme")||"light"</script></head><body class="bz public-page">
 <form class="fx-glass" id="f"><h1>Contact %[1]s</h1><label>Your name<input name="name" required maxlength="120"></label><label>Email<input name="email" type="email" maxlength="160"></label><label>Phone<input name="phone" maxlength="40"></label><label>Company (optional)<input name="company" maxlength="120"></label><label>How can we help?<textarea name="message" rows="4" maxlength="2000"></textarea></label>
 <input class="hp" name="hp" tabindex="-1" autocomplete="off"><button>Send</button><div class="m" id="m"></div></form>

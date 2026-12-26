@@ -115,7 +115,7 @@ func main() {
 			return
 		}
 		w.Header().Set("Content-Type", "image/x-icon")
-		w.Header().Set("Cache-Control", "public, max-age=86400")
+		w.Header().Set("Cache-Control", "no-cache")
 		w.Write(b)
 	})
 	mux.HandleFunc("/", s.page("landing.html"))

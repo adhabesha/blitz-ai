@@ -20,7 +20,7 @@ func legalPage(w http.ResponseWriter, r *http.Request, title, body string) {
 	body = strings.NewReplacer("{{app}}", html.EscapeString(app), "{{contact}}", ct, "{{base}}", html.EscapeString(base)).Replace(body)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "public, max-age=3600")
-	fmt.Fprintf(w, `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>%s – %s</title>
+	fmt.Fprintf(w, `<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="icon" type="image/png" sizes="32x32" href="/static/ficx-tab-72fc8858.png"><meta name="viewport" content="width=device-width,initial-scale=1"><title>%s – %s</title>
 <link rel="stylesheet" href="/static/glass.css"><link rel="stylesheet" href="/static/screens.css"><script>document.documentElement.dataset.theme=localStorage.getItem("bz-theme")||"light"</script></head><body class="bz public-page"><article class="fx-glass"><a class="fx-brand" href="/"><img src="/static/ficx-logo-on-light.svg" alt="ficx"><img src="/static/ficx-logo-on-dark.svg" alt="ficx"></a>
 <h1>%s</h1><small>Last updated: 1 November 2026</small>%s</article></body></html>`, html.EscapeString(app), title, title, body)
 }
