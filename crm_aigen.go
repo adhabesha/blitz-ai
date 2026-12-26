@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"html"
 	"net/url"
 	"regexp"
@@ -58,7 +59,7 @@ func siteText(ctx context.Context, start string) string {
 			}
 		}
 		text := strings.Join(strings.Fields(html.UnescapeString(reGenTag.ReplaceAllString(page, " "))), " ")
-		out.WriteString("\nPAGE " + queue[i] + "\n" + clip(text, 3500) + "\n" + strings.Join(reach, " ") + "\n")
+		fmt.Fprintf(&out, "\nPAGE %s\n%s\n%s\n", queue[i], clip(text, 3500), strings.Join(reach, " "))
 	}
 	return out.String()
 }
@@ -108,7 +109,7 @@ func (s *server) socialText(c *crmReq) string {
 				// paging links carry the access token, so drop them
 				delete(res, "paging")
 				b, _ := json.Marshal(res)
-				out.WriteString("\n" + strings.ToUpper(kind) + " " + clip(string(b), 2500))
+				fmt.Fprintf(&out, "\n%s %s", strings.ToUpper(kind), clip(string(b), 2500))
 			}
 		}
 	}

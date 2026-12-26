@@ -106,7 +106,7 @@ func patchHead(doc string, ops []headOp) (string, []string, error) {
 			if err := jsonCompact(compact, o.Value); err != nil {
 				return "", nil, err
 			}
-			buf.WriteString(`<script type="application/ld+json" data-blitz="` + o.Key + `">` + strings.ReplaceAll(compact.String(), "</", `<\/`) + `</script>`)
+			fmt.Fprintf(&buf, `<script type="application/ld+json" data-blitz="%s">%s</script>`, o.Key, strings.ReplaceAll(compact.String(), "</", `<\/`))
 			re := regexp.MustCompile(`(?is)<script[^>]*data-blitz\s*=\s*["']` + regexp.QuoteMeta(o.Key) + `["'][^>]*>.*?</script>`)
 			doc, err = replaceOrInsert(doc, re, buf.String())
 			changed = append(changed, "structured data ("+o.Key+")")

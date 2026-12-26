@@ -81,7 +81,8 @@ func sendMailH(ctx context.Context, to, subject, htmlBody, textBody string, hdr 
 		e := base64.StdEncoding.EncodeToString([]byte(t))
 		var o strings.Builder
 		for len(e) > 76 {
-			o.WriteString(e[:76] + "\r\n")
+			o.WriteString(e[:76])
+			o.WriteString("\r\n")
 			e = e[76:]
 		}
 		return o.String() + e
