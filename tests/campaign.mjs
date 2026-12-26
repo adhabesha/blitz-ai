@@ -305,6 +305,7 @@ try{
     await page.goto("about:blank");
     await page.setViewportSize({width:mobile?390:1100,height:844});
     await page.goto("https://ficx.test/crm");
+    if(!mobile)await page.locator('#nav .tx').filter({hasText:'Inbox'}).click();
     await page.locator('[data-k="chats"]:visible').click();
     await page.getByText("WhatsApp · ID …6789",{exact:true}).click();
     const notice=page.locator(".crm-chat-notice");
@@ -340,6 +341,7 @@ try{
   assert.equal(await page.locator("#seo-seed").inputValue(),"first, second");
   assert.equal(await page.locator("#w-url").inputValue(),company.offerings[0].url);
   pages.clear();
+  if(page.viewportSize().width<=760)await page.locator('.ma-tab[data-k="menu"]').click();
   await page.locator('[data-kind="runadsgen"]').click();
   await expectText("Use for ads");
   await step(2);
@@ -356,6 +358,14 @@ try{
   const chat=new URL(await output.inputValue());
   assert.equal(chat.hostname,"wa.me");
   assert(chat.searchParams.get("text").includes("[ficx:"+target.searchParams.get("utm_campaign")+"] [offers:"+ids+"]"));
+  await page.route("**/api/workspace",r=>r.fulfill({json:{mode:"ficx",companies:[company]}}));
+  await page.goto("https://ficx.test/crm");
+  await page.waitForURL("**/dashboard");
+  await page.getByRole("button",{name:"Inbox",exact:true}).click();
+  await page.getByText("Switch to Hybrid",{exact:true}).waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator('.ma-tab[data-k="menu"]').click();
+  await page.locator('.fx-popup [data-kind="website"]').click();
   assert.deepEqual(errors,[]);
   console.log("Passed desktop and mobile campaign flow, company isolation and spending checks.");
 }catch(e){

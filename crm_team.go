@@ -534,6 +534,18 @@ func (s *server) salesDashboard(w http.ResponseWriter, r *http.Request, c *crmRe
 	companies := map[string]bool{}
 	statusN := map[string]int{}
 	months := map[string]map[string]float64{}
+	// Use the same scoped records as the totals. Keep all-time responses monthly.
+	daily := make([]map[string]any, period.days)
+	for i := range daily {
+		daily[i] = map[string]any{"date": period.from.AddDate(0, 0, i).Format("2006-01-02")}
+	}
+	increment := func(t time.Time, field string, value float64) {
+		if period.days > 0 && period.contains(t) {
+			row := daily[int(t.Sub(period.from)/(24*time.Hour))]
+			n, _ := row[field].(float64)
+			row[field] = n + value
+		}
+	}
 	mk := func(t time.Time) map[string]float64 {
 		k := t.UTC().Format("2006-01")
 		if months[k] == nil {
@@ -550,8 +562,10 @@ func (s *server) salesDashboard(w http.ResponseWriter, r *http.Request, c *crmRe
 		}
 		statusN[sv(l, "status")]++
 		mk(cr)["leads"]++
+		increment(cr, "leads", 1)
 		if sv(l, "status") == "qualified" || sv(l, "status") == "converted" {
 			qualified++
+			increment(cr, "qualified", 1)
 		}
 		leadsIn++
 		get(src, firstNonEmptyStr(sv(l, "source"), "manual")).Leads++
@@ -572,6 +586,7 @@ func (s *server) salesDashboard(w http.ResponseWriter, r *http.Request, c *crmRe
 		for _, slot := range slots {
 			if visible[sv(slot.Data(), "leadId")] {
 				appointments++
+				increment(tm(slot.Data(), "createdAt"), "appointments", 1)
 			}
 		}
 	}
@@ -606,6 +621,8 @@ func (s *server) salesDashboard(w http.ResponseWriter, r *http.Request, c *crmRe
 			mm := mk(cl)
 			mm["won"]++
 			mm["revenue"] += v
+			increment(cl, "won", 1)
+			increment(cl, "revenue", v)
 
 			won++
 			wonVal += v
@@ -719,6 +736,6 @@ func (s *server) salesDashboard(w http.ResponseWriter, r *http.Request, c *crmRe
 		return
 	}
 	jsonOut(w, map[string]any{"days": period.days, "currency": currency, "kpis": kpis, "growthMonth": boundary.AddDate(0, -1, 0).Format("Jan 2006"),
-		"bySource": rows(src, false), "byOwner": rows(own, true), "stages": stages, "monthly": monthly, "leadStatus": statusN,
+		"bySource": rows(src, false), "byOwner": rows(own, true), "stages": stages, "monthly": monthly, "daily": daily, "leadStatus": statusN,
 	})
 }

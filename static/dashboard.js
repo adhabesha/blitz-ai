@@ -1,3 +1,5 @@
+import {tabs,button,popup,workspaceControl} from "./navigation.js";
+import {mountTopBar,switchMode,offeringControl} from "./workspace.js";
 import{initializeApp}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import{getAuth,onAuthStateChanged,signOut}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import{$,h,add,icon,setAuth,api,copyBox}from"./ui.js";
@@ -299,6 +301,21 @@ onAuthStateChanged(auth,async u=>{
   if(!u){location.href="/app";return}
   const embedded=/[?&]embed=1/.test(location.search);let WS=null;
   try{WS=await initWorkspace("dashboard",{embed:embedded});if(!WS)return}catch(e){console.error(e)}
+  if(!embedded&&WS){
+    const phone=matchMedia("(max-width:760px)");
+    const layout=()=>{
+      if(phone.matches){
+        $("ws-top")?.remove();document.body.classList.remove("ws-on");
+        analyticsPhone(WS);
+      }else{
+        document.querySelector(".fx-analytics")?.remove();
+        document.querySelector(".ma-tabs")?.remove();
+        document.querySelector(".fx-popup:has(.bz-side)")?.close();
+        mountTopBar(WS);
+      }
+    };
+    phone.onchange=layout;layout();
+  }
   const home=document.querySelector('a[href="/crm"]');
   if(home&&WS&&!embedded){home.hidden=WS.mode==="ficx";home.title=WS.active?.name||"Home and CRM"}
   if(WS&&WS.active){const a=WS.active,fill=(id,v)=>{const e=$(id);if(e&&!e.value&&v)e.value=v};const items=selectedOfferings(a),site=items.find(o=>o.url)?.url||a.website;fill("w-url",site);fill("seo-own",site);fill("seo-seed",items.map(o=>o.keywords||o.name).join(", "));fill("mr-company",a.name)}
@@ -351,4 +368,26 @@ if(document.documentElement.classList.contains("embed")){
   window.addEventListener("storage",e=>{if(e.key==="bz-theme"&&e.newValue)setTheme(e.newValue)});
   const post=()=>parent.postMessage({bzH:document.documentElement.scrollHeight},location.origin);
   new ResizeObserver(post).observe(document.body);post();
+}
+
+function analyticsPhone(ws){
+  const bar=h("nav","ma-tabs"),side=document.querySelector(".bz-side");
+  const top=add(h("header","ma-top fx-analytics"),workspaceControl(ws,"All companies"));
+  if(ws.active)offeringControl(top,ws.active);
+  document.body.prepend(top);document.body.append(bar);
+  tabs(bar,ws.mode==="ficx"?"home":"",key=>{
+    if(key==="create"){document.querySelector('[data-kind="publish"]').click();return}
+    if(key==="menu"){
+      const dlg=popup("Analytics tools",side);
+      const restore=()=>document.querySelector(".bz-shell").prepend(side);
+      dlg.addEventListener("close",restore);
+      side.onclick=e=>{if(e.target.closest(".bz-nav")){restore();dlg.close()}};
+      return;
+    }
+    if(key==="home"&&ws.mode==="ficx"){document.querySelector('[data-kind="website"]').click();return}
+    const url="/crm?section="+(key==="crm"?"leads":key);
+    if(ws.mode!=="ficx"){location.href=url;return}
+    popup("Open CRM",add(h("div","fx-choices"),h("p",null,"Inbox and Leads are available in Hybrid mode. Switching changes your workspace view across devices."),
+      button("arrow","Switch to Hybrid",()=>switchMode(ws,"hybrid",url),"fx-button fx-primary")));
+  });
 }

@@ -31,14 +31,14 @@ function overlay(title,body,closable){
   add(b,hd,body);o.appendChild(b);document.body.appendChild(o);return o}
 
 // Instant switch: remember the choice, tell the server (so phone and web agree), then go.
-export async function switchMode(ws,k){
+export async function switchMode(ws,k,destination){
   if(k===ws.mode)return;
   if(ws.mode==="company"&&coId())LS("ficx.lastco",coId());
   LS("ficx.mode",k);
   if(k==="company"){const list=ws.companies;if(!list.length){companyDialog(ws,null,"company");return}const l=LS("ficx.lastco");LS("ficx.co",list.some(c=>c.id===l)?l:list[0].id)}
   else LS("ficx.co",null);
   try{await Promise.race([api("POST","/api/workspace/mode",{mode:k}),new Promise(r=>setTimeout(r,900))])}catch(e){}
-  if(k==="ficx")location.href="/dashboard";else if(k==="company")location.href="/crm";else location.reload()}
+  if(destination)location.href=destination;else if(k==="ficx")location.href="/dashboard";else if(k==="company")location.href="/crm";else location.reload()}
 
 export function companyDialog(ws,co,goMode){
   const body=h("div","ws-form");const f={};
@@ -60,7 +60,7 @@ export function selectedOfferings(c=activeCompany()){
   const ids=offeringIDs(c?.id).split(",");
   return (c?.offerings||[]).filter(o=>ids.includes(o.id));
 }
-function offeringControl(host,c){
+export function offeringControl(host,c,onApply){
   const chosen=selectedOfferings(c);
   const button=h("button","bz-mini",chosen.length===1?chosen[0].name:chosen.length?chosen.length+" offerings":"Whole company");
   button.title="Choose offerings";
@@ -82,11 +82,13 @@ function offeringControl(host,c){
       const ids=inputs.filter(i=>i.checked).map(i=>i.value).join(",");
       if(ids===offeringIDs(c.id)){dialog.remove();return}
       sessionStorage.setItem("ficx.offerings."+c.id,ids);
+      if(onApply){dialog.remove();onApply();return}
       location.reload();
     };
     body.append(apply);const dialog=overlay("Choose offerings",body,true);
   };
   host.append(button);
+  return button;
 }
 function companyControls(host,ws){
   const sel=h("select","ws-sel");sel.title="Company";
@@ -134,8 +136,7 @@ export async function initWorkspace(page,{embed}={}){
   if(ws.mode==="ficx"&&page==="crm"){location.replace("/dashboard");return null}
   if(ws.mode==="company"&&page==="dashboard"){location.replace("/crm");return null}
   if(!pickedNow()&&ws.mode!=="company"&&coId()){LS("ficx.co",null);LS("ficx.coinfo",null);ws.active=null}
-  if(!matchMedia("(max-width:760px)").matches)mountTopBar(ws);
-  else if(page==="dashboard"){const bar=h("div");workspaceBar(bar,ws);document.body.prepend(bar)}
+  if(page==="dashboard"&&!matchMedia("(max-width:760px)").matches)mountTopBar(ws);
   if(ws.mode==="company"&&!ws.companies.length)companyDialog(ws,null,"company");
   else if(!pickedNow())welcomePicker(ws,((window.FBUSER&&window.FBUSER.displayName)||"").split(" ")[0]);
   return ws}

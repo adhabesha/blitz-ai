@@ -1,3 +1,5 @@
+import {brand,button,popup,desktopNav,themeControl,tool,workspaceControl} from "./navigation.js";
+import {overview} from "./overview.js";
 import{initializeApp}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import{getAuth,onAuthStateChanged,signOut}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import{h,add,api,setAuth,copy,icon}from"./ui.js";
@@ -15,10 +17,8 @@ if(embeddedView)document.documentElement.classList.add("campaign-frame");
 const auth=getAuth(initializeApp(window.FB));setAuth(auth);
 const $=i=>document.getElementById(i);
 const logout=async()=>{clearPicked();try{await signOut(auth)}catch(e){}location.href="/app"};
-const S={me:null,team:null,data:{},view:"dashboard",sub:{leads:"kanban",deals:"kanban"},charts:[],q:{},chat:null};
+const S={me:null,team:null,data:{},view:"dashboard",sub:{leads:"kanban",deals:"kanban"},q:{},chat:null};
 const V=()=>$("view");
-document.querySelectorAll(".bz-theme button").forEach(b=>b.onclick=()=>{document.documentElement.dataset.theme=b.dataset.t;try{localStorage.setItem("bz-theme",b.dataset.t)}catch(e){}});
-
 const can=(m,a)=>((S.me.perms||{})[m]||"").includes(a);
 const money=v=>{try{return new Intl.NumberFormat(undefined,{style:"currency",currency:S.me.workspace.currency||"USD",maximumFractionDigits:0}).format(v||0)}catch(e){return String(Math.round(v||0))}};
 const num=v=>new Intl.NumberFormat().format(Math.round(v||0));
@@ -227,68 +227,10 @@ const VIEWS={
     setHead("Marketing team","Create drafts and review the shared calendar");
     await marketing(V(),nav,can("leads","e"));
   },
-  async dashboard(){
-    setHead("Revenue","Sales and lead activity in UTC");
-    const v=V(),bar=h("div","sales-bar"),per=mk("select"),today=new Date().toISOString().slice(0,10);
-    const through=mk("input",{type:"date",value:today,max:today,min:"1970-01-01"});
-    for(const [value,textContent] of [["1","Daily report"],["7","7 days"],["30","30 days"],["90","90 days"],["365","365 days"],["0","All time"]])
-      per.appendChild(mk("option",{value,textContent}));
-    per.value="30";
-    const refresh=h("button","bz-mini","Refresh"),body=h("div","sales-body");
-    bar.append(add(h("label",null,"Period"),per),add(h("label",null,"Through"),through),refresh);
-    v.replaceChildren(bar,body);
-    let revision=0;
-    const run=async()=>{
-      const id=++revision;
-      S.charts.forEach(c=>c.destroy());S.charts=[];
-      body.replaceChildren(h("p","bz-mut","Loading sales..."));
-      if(!through.value||!through.reportValidity()){body.textContent="Choose a valid end date.";return}
-      const query="?days="+per.value+"&through="+through.value;
-      let d;
-      try{d=await api("GET","/api/crm/dashboard"+query)}
-      catch(x){if(id===revision)body.textContent=x.message;return}
-      if(id!==revision||!body.isConnected||S.view!=="dashboard")return;
-      const k=d.kpis,kp=h("div","crm-kpis"),roi=h("b",null,"...");
-      const ask=h("button","bz-mini","AI insights"),note=h("p","sales-note");
-      ask.onclick=async()=>{
-        ask.disabled=true;note.textContent="Writing insights...";
-        try{note.textContent=(await api("POST","/api/crm/dashboard"+query,{})).insight}
-        catch(e){note.textContent=e.message}finally{ask.disabled=false}
-      };
-      body.replaceChildren(add(h("div","sales-summary"),h("h3",null,(per.value==="1"?"Daily report for ":"Sales through ")+through.value),ask),note,kp);
-      for(const [l,val] of [
-        ["Revenue won",money(k.revenue)],["Sales (deals won)",num(k.won)],["New leads",num(k.leads)],
-        ["Qualified incl. converted",num(k.qualified)],["Appointments booked",num(k.appointments)],
-        ["Lead to deal",k.leadConv.toFixed(1)+"%"],["Win rate",k.winRate.toFixed(1)+"%"],
-        ["Revenue growth / "+d.growthMonth,k.monthlyGrowth==null?"N/A":k.monthlyGrowth.toFixed(1)+"%"],
-        ["Meta ad ROI",roi],["Average deal",money(k.avgDeal)],["Sales cycle",k.won?k.avgCycleDays.toFixed(1)+" days":"N/A"],
-        ["Open pipeline now",money(k.pipeline)],["Weighted forecast now",money(k.forecast)],
-        ["Open tasks / all offerings",num(k.tasksOpen)+" ("+k.tasksOverdue+" overdue)"]
-      ])kp.appendChild(add(h("div","crm-kpi"),h("span",null,l),val===roi?roi:h("b",null,val)));
-      const ads=h("p","bz-mut","Checking Meta spend...");
-      body.append(h("p","bz-mut","Growth compares the last two complete months. Meta ROI uses lead ad sales less spend, divided by spend."),ads);
-      const g=h("div","crm-grid2");body.appendChild(g);
-      const chart=(t,cfg)=>{const c=h("section","bz-card");c.appendChild(h("h3",null,t));if(!window.Chart){c.appendChild(h("p","bz-mut","Chart unavailable"));g.appendChild(c);return}const cv=mk("canvas");c.appendChild(cv);g.appendChild(c);S.charts.push(new Chart(cv,Object.assign({options:{responsive:true,plugins:{legend:{display:!!cfg.legend}}}},cfg)))};
-      const fc=h("section","bz-card");fc.appendChild(h("h3",null,"Sales funnel"));const fn=h("div","bx-fun");const mx=Math.max(1,...A(d.stages).map(s=>s.count||0));
-      for(const s of A(d.stages)){const r=h("div"),bb=h("i");bb.style.cssText="width:"+Math.max(1,(s.count||0)/mx*100)+"%;background:"+stc(s.stage);add(r,h("span",null,label(s.stage)),bb,h("b",null,(s.count||0)+" · "+money(s.value)));fn.appendChild(r)}fc.appendChild(fn);g.appendChild(fc);
-      chart("Revenue won by month",{type:"bar",data:{labels:A(d.monthly).map(m=>m.month),datasets:[{label:"Revenue",data:A(d.monthly).map(m=>m.revenue),backgroundColor:"#109b78"}]}});
-      chart("New leads by month",{type:"line",data:{labels:A(d.monthly).map(m=>m.month),datasets:[{label:"Leads",data:A(d.monthly).map(m=>m.leads),borderColor:"#109b78",tension:.3}]}});
-      chart("Leads by status",{type:"doughnut",legend:true,data:{labels:Object.keys(d.leadStatus||{}).map(label),datasets:[{data:Object.values(d.leadStatus||{}),backgroundColor:["#109b78","#6f9bea","#34d399","#fbbf24","#f87171","#98a6c6"]}]}});
-      const tbl=(t,cols,rows)=>{const c=h("section","bz-card");c.style.marginBottom="14px";c.appendChild(h("h3",null,t));const w=h("div","crm-wrap"),tb=h("table","crm-t");tb.innerHTML="<thead><tr>"+cols.map(x=>"<th>"+x+"</th>").join("")+"</tr></thead>";const bd=h("tbody");for(const r of rows){const tr=h("tr");for(const x of r)tr.appendChild(h("td",null,x));bd.appendChild(tr)}if(!rows.length)bd.innerHTML="<tr><td class='bz-mut'>No data yet.</td></tr>";tb.appendChild(bd);w.appendChild(tb);c.appendChild(w);body.appendChild(c)};
-      tbl("Revenue by lead source",["Source","Leads","Converted","Won deals","Revenue","Open pipeline"],A(d.bySource).map(s=>[label(s.label),s.leads,s.convRate.toFixed(0)+"%",s.won,money(s.wonValue),money(s.pipeline)]));
-      tbl("Team performance",["Person","Leads","Won deals","Revenue","Open deals","Open pipeline"],A(d.byOwner).map(s=>[s.label,s.leads,s.won,money(s.wonValue),s.open,money(s.pipeline)]));
-      try{
-        const a=await api("GET","/api/crm/ads"+query);
-        if(id!==revision)return;
-        roi.textContent=a.roi==null?"N/A":a.roi.toFixed(1)+"%";
-        if(a.connected){
-          ads.textContent=a.multiple?"Spend shows the first Meta account. ROI requires a single account.":a.roi==null?"ROI needs spend and matching currencies.":"";
-          tbl("Meta ads vs CRM revenue",["Ad spend","Leads from lead ads","Cost per lead","Won deals","Revenue","ROAS"],
-            [[a.adCurrency+" "+num(a.spend),a.leads,a.leads?num(a.cpl):"N/A",a.won,money(a.revenue),a.roi==null?"N/A":a.roas.toFixed(2)+"x"]]);
-        }else ads.textContent=a.unavailable?"ROI needs whole-company access, all offerings and a limited date range.":"Meta spend unavailable. Check Connected accounts.";
-      }catch{roi.textContent="N/A";ads.textContent="Could not load Meta spend."}
-    };
-    per.onchange=through.onchange=refresh.onclick=run;run()},
+  dashboard(){
+    setHead("Dashboard");
+    overview(V(),{S,money,num,label,nav,can});
+  },
   async chats(){
     setHead("Chats","Messenger, Instagram and WhatsApp conversations, live");const v=V();v.innerHTML="";const aw=h("button","bz-btn","AI auto-reply setup");aw.onclick=()=>aiWizard(api);v.appendChild(aw);let data;try{data=A((await api("GET","/api/crm/chats")).chats)}catch(x){v.appendChild(h("p","bz-err",x.message));return}
     if(!data.length){const c=h("section","bz-card");c.appendChild(h("p",null,"No conversations yet. They appear here as soon as someone messages or comments on a connected Page or Instagram account. Connect your Pages first under Lead sources."));v.appendChild(c);return}
@@ -424,8 +366,12 @@ function companySections(company){
     group("Settings","team","obsettings")];
 }
 let frameReady=false;
-function nav(k){if(MOBI&&MOBI.nav(k))return;S.view=k;document.querySelectorAll("#nav .bz-nav").forEach(b=>b.classList.toggle("on",b.dataset.k===k));const g=document.querySelector('#nav .bz-nav.on');if(g&&g.parentElement.classList.contains("shut")){g.parentElement.classList.remove("shut");g.parentElement.previousElementSibling.classList.remove("shut")}close();show(k)}
-async function show(k){S.charts.forEach(c=>c.destroy());S.charts=[];const an=k.startsWith("an:");$("anwrap").hidden=!an;$("view").hidden=an;
+let highlight;
+function nav(k){
+  if(MOBI&&MOBI.nav(k))return;
+  S.view=k;highlight?.(k);close();show(k);
+}
+async function show(k){document.querySelector(".bx-head").hidden=k==="dashboard";const an=k.startsWith("an:");$("anwrap").hidden=!an;$("view").hidden=an;
   if(an){const it=MENU.find(m=>m[0]===k),o=it[4];setHead(it[1],o.sub);$("tabs").hidden=true;const f=$("anframe");
     if(!frameReady){frameReady=true;const ex=new URLSearchParams(location.search);const keep=["google","social","p","why"].filter(x=>ex.get(x)).map(x=>"&"+x+"="+encodeURIComponent(ex.get(x))).join("");f.src="/dashboard?embed=1&kind="+o.k+keep;if(keep)history.replaceState(null,"","/crm")}else f.contentWindow.postMessage({bzKind:o.k},location.origin);window.scrollTo(0,0);return}
   try{if(!S.team)S.team=await api("GET","/api/crm/team");await VIEWS[k]()}catch(x){V().innerHTML="";V().appendChild(h("p","bz-err",x.message))}}
@@ -438,18 +384,55 @@ function globalSearch(){
     if(!n)r.appendChild(h("div","bz-mut","No matches"));r.hidden=false},250)};
   document.addEventListener("click",ev=>{if(!ev.target.closest(".bx-search"))r.hidden=true})}
 function boot(){
-  const me=S.me;$("who").textContent=me.workspace.name+" \u00b7 "+label(me.me.role);const n=$("nav");n.innerHTML="";let first=null;
-  for(const sec of SECTIONS){const its=sec.items.filter(i=>can(i[2],"v"));if(!its.length)continue;
-    const sh=sec.fold&&!sec.open;const hd=h("div","bx-sec-h"+(sec.fold?" fold"+(sh?" shut":""):""));add(hd,h("span","tx",sec.t),sec.fold?h("span","car","\u25BC"):null);n.appendChild(hd);const grp=h("div","bx-grp"+(sh?" shut":""));n.appendChild(grp);
-    if(sec.fold)hd.onclick=()=>{hd.classList.toggle("shut");grp.classList.toggle("shut")};
-    for(const[k,l,m,ic,o]of its){if(!first&&!k.startsWith("an:"))first=k;const b=h("button","bz-nav");b.dataset.k=k;b.title=l;b.append(icon(ic,18),h("span",null,l));if(o&&o.b)b.appendChild(h("span","bdg",o.b));b.onclick=()=>nav(k);grp.appendChild(b)}}
-  try{if(localStorage.getItem("bz-rc")==="1")document.body.classList.add("rc")}catch(e){}
-  $("collapse").onclick=()=>{const c=document.body.classList.toggle("rc");try{localStorage.setItem("bz-rc",c?"1":"0")}catch(e){}};
-  const lo=$("logout");if(lo)lo.onclick=logout;const pm=$("plusm");pm.innerHTML="";for(const e of["leads","deals","contacts","companies","tasks"])if(can(e,"c")){const b=h("button",null,label(ENT[e].one));b.onclick=()=>{pm.hidden=true;openRecord(e,null)};pm.appendChild(b)}
-  $("plus").onclick=ev=>{ev.stopPropagation();pm.hidden=!pm.hidden};document.addEventListener("click",()=>pm.hidden=true);globalSearch();
+  const me=S.me,first=MENU.find(([k,,m])=>!k.startsWith("an:")&&can(m,"v"))?.[0];
+  const name=members().find(m=>m.uid===me.me.uid)?.name||me.me.name||me.workspace.name;
+  const initials=name.split(/\s+/).slice(0,2).map(x=>x[0]).join("").toUpperCase();
+  const collapse=tool("panel","Toggle sidebar",()=>{
+    const collapsed=document.body.classList.toggle("rc");
+    try{localStorage.setItem("bz-rc",collapsed?"1":"0")}catch{}
+  });
+  collapse.id="collapse";
+  $("identity").append(brand(),collapse);
+  const company=()=>workspaceControl(S.ws,me.workspace.name);
+  $("nav").before(company());
+  highlight=desktopNav($("nav"),SECTIONS,can,nav);
+  const shortcuts=$("utility");
+  if(S.ws?.mode==="company"&&can("leads","v"))shortcuts.append(button("grid","Company overview",()=>nav("overview"),"fx-nav"));
+  if(S.ws?.mode!=="company")shortcuts.append(button("globe","Analytics",()=>location.href="/dashboard","fx-nav"));
+  const appearance=button("panel","Appearance",()=>{
+    const choices=h("div","fx-choices");
+    for(const t of ["light","dark","slate"])choices.append(button(t==="light"?"sun":t==="dark"?"moon":"panel",label(t),()=>{
+      localStorage.setItem("bz-theme",t);location.reload();
+    }));
+    popup("Appearance",choices);
+  },"fx-nav");
+  shortcuts.append(appearance);
+  for(const b of shortcuts.children)b.title=b.textContent;
+  $("who").append(h("span","fx-avatar",initials),add(h("div"),h("b",null,name),h("small",null,label(me.me.role))),tool("exit","Log out",logout));
+  try{if(localStorage.getItem("bz-rc")==="1")document.body.classList.add("rc")}catch{}
+  const pm=$("plusm");
+  for(const e of ["leads","deals","contacts","companies","tasks"])if(can(e,"c"))
+    pm.append(button("plus",label(ENT[e].one),()=>openRecord(e,null)));
+  if(can("reports","v"))pm.append(button("pen","Social post",()=>nav("an:publish")));
+  $("plus").hidden=!pm.childElementCount;
+  $("plus").prepend(icon("plus",20));
+  $("plus").parentNode.before(themeControl());
+  $("plus").onclick=ev=>{ev.stopPropagation();pm.hidden=!pm.hidden};
+  document.addEventListener("click",()=>pm.hidden=true);
+  document.addEventListener("keydown",e=>{
+    if(e.key==="Escape"){pm.hidden=true;$("gres").hidden=true}
+    if(!MOBI&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();$("gsearch").focus()}
+  });
+  $("gsearch").before(icon("search",20));globalSearch();
   if(!first&&!MENU.some(m=>can(m[2],"v"))){V().innerHTML="<p class='bz-mut'>Your role has no modules yet. Ask an administrator.</p>";return}
   const want=sessionStorage.getItem("ficx.campaignReturn")?"runadsgen":new URLSearchParams(location.search).get("an"),wk=MENU.find(m=>m[0]==="an:"+(want==="google"?"socialc":want));const ph=matchMedia("(max-width:760px)");ph.onchange=()=>location.reload();
-  if(ph.matches){try{MOBI=phoneApp({h,add,api,icon,S,can,ENT,load,label,money,ago,date,A,mk,stc,ownerName,formEl,nav,show,close,convertLead,modalTask,quick,SECTIONS,nameOf,members,logout,coldEmail:r=>OUT.coldEmail(r),wsBar:()=>{const d=h("div");if(S.ws)workspaceBar(d,S.ws);return d}});if(wk)MOBI.nav(wk[0]);return}catch(e){console.error(e);MOBI=null;document.body.classList.remove("mapp-on")}}
+  if(ph.matches){MOBI=phoneApp({company,num,h,add,api,icon,S,can,ENT,load,label,money,ago,date,A,mk,stc,ownerName,formEl,nav,show,close,convertLead,modalTask,quick,SECTIONS,nameOf,members,logout,coldEmail:r=>OUT.coldEmail(r),wsBar:()=>{const d=h("div");if(S.ws)workspaceBar(d,S.ws);return d}});if(wk)MOBI.nav(wk[0]);
+    else {
+      const target=campaignParams.get("section");
+      if(["leads","chats"].includes(target)&&can("leads","v"))MOBI.nav(target);
+    }
+    return;
+  }
   nav(wk?wk[0]:(first||"an:website"))}
 function gate(st,me){
   setHead("CRM","");$("nav").innerHTML="";const v=V();v.innerHTML="";const c=h("section","bz-card");v.appendChild(c);
@@ -467,7 +450,6 @@ async function starterBar(){try{
 async function start(){try{
   let ws=null;try{ws=await initWorkspace("crm",{embed:!!embeddedView});if(!ws&&location.pathname!=="/crm")return;if(!ws)return}catch(e){console.error(e)}
   S.ws=ws;SECTIONS=companySections(ws?.mode==="company");MENU=SECTIONS.flatMap(x=>x.items)
-  if(ws&&ws.mode==="company"){const a=document.querySelector('.bx-top a[href="/dashboard"]');if(a)a.hidden=true}
   const me=await api("GET","/api/crm/me");S.me=me;if(me.state!=="ok"){gate(me.state,me);return}S.team=await api("GET","/api/crm/team");
   if(embeddedView){
     const tool=MENU.find(x=>x[0]===embeddedView&&!x[0].startsWith("an:"));

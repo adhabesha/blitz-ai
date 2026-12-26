@@ -210,8 +210,8 @@ html[data-theme=light] .fx-on-light{display:block!important}
 .fx-badge{font:700 10px/1 ui-monospace,Consolas,monospace;letter-spacing:.14em;color:var(--accent);border:1px solid currentColor;border-radius:6px;padding:4px 7px;opacity:.95}
 
 /* Logo plate: frosted strip, rounded edge and a soft glow so the mark stays visible on every theme */
-.bz-logo,.bx-brand,.auth-logo{display:inline-flex;align-items:center;gap:10px;padding:7px 14px;border-radius:14px;background:rgba(255,255,255,.07);-webkit-backdrop-filter:blur(12px) saturate(1.3);backdrop-filter:blur(12px) saturate(1.3);border:1px solid rgba(255,255,255,.18);box-shadow:0 0 18px rgba(111,155,234,.30),inset 0 1px 0 rgba(255,255,255,.12)}
-html[data-theme=light] .bz-logo,html[data-theme=light] .bx-brand,html[data-theme=light] .auth-logo{background:rgba(255,255,255,.72);border-color:rgba(14,24,52,.14);box-shadow:0 0 14px rgba(14,24,52,.14),inset 0 1px 0 #fff}
+.bz-logo,.auth-logo{display:inline-flex;align-items:center;gap:10px;padding:7px 14px;border-radius:14px;background:rgba(255,255,255,.07);-webkit-backdrop-filter:blur(12px) saturate(1.3);backdrop-filter:blur(12px) saturate(1.3);border:1px solid rgba(255,255,255,.18);box-shadow:0 0 18px rgba(111,155,234,.30),inset 0 1px 0 rgba(255,255,255,.12)}
+html[data-theme=light] .bz-logo,html[data-theme=light] .auth-logo{background:rgba(255,255,255,.72);border-color:rgba(14,24,52,.14);box-shadow:0 0 14px rgba(14,24,52,.14),inset 0 1px 0 #fff}
 .bz-nh{margin:14px 12px 4px;font-size:10.5px;letter-spacing:.8px;text-transform:uppercase;color:var(--mut);opacity:.85}
 /* live account cards */
 .lv-head{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;margin:18px 0 10px;flex-wrap:wrap}.lv-head h2{margin:0;font-size:20px}.lv-head p{margin:4px 0 0}
@@ -230,7 +230,7 @@ html[data-theme=light] .bz-logo,html[data-theme=light] .bx-brand,html[data-theme
 .lv-dn summary{cursor:pointer;color:var(--mut);padding:6px 0}.lv-donei{margin:6px 0;color:var(--mut);font-size:13.5px}.lv-tick{color:#34d399;font-weight:700}
 .lv-bar{display:flex;gap:8px;margin-top:auto}
 @media(max-width:760px){.lv-grid{grid-template-columns:1fr}.lv-kpis,.lv-card.big .lv-kpis{grid-template-columns:repeat(2,1fr)}.lv-issue{flex-direction:column}}
-html[data-theme=slate] .bz-logo,html[data-theme=slate] .bx-brand,html[data-theme=slate] .auth-logo{background:rgba(14,24,52,.94);border-color:rgba(255,255,255,.28);box-shadow:0 0 18px rgba(170,200,255,.55),inset 0 1px 0 rgba(255,255,255,.18)}
+html[data-theme=slate] .bz-logo,html[data-theme=slate] .auth-logo{background:rgba(14,24,52,.94);border-color:rgba(255,255,255,.28);box-shadow:0 0 18px rgba(170,200,255,.55),inset 0 1px 0 rgba(255,255,255,.18)}
 html[data-theme=slate] .fx-on-dark{display:inline-block}html[data-theme=slate] .fx-on-light{display:none}
 .lv-why{font-size:13.5px;color:var(--mut)}.lv-why p{margin:0 0 8px}.lv-why a{color:var(--accent);font-weight:600;margin-right:10px;display:inline-block}
 
@@ -344,25 +344,5 @@ html[data-theme=dark] body.bz:where(.bx,:has(.bz-shell)){
 html[data-theme=light] body.bz:where(.bx,:has(.bz-shell)){
   --bg1:#fff;--bg2:#f1f6f4;--ink:#162420;--mut:#50645e;--field:#f3f8f6;
 }
-body.bx .bx-rail{background:linear-gradient(160deg,#172d28,#141a19 55%);color:#ecf6f2}
-body.bx .bx-sec-h{color:#9fc4b8}
-body.bx .bx-sec-h:before{content:none}
-body.bx .bx-main{background:transparent}
-body.bx .bx-navs .bz-nav.on,.bz-side .bz-nav.on{background:#097457;color:white;border-color:transparent;box-shadow:none}
-body.bx .bx-navs .bz-nav.on svg{color:inherit}
-body.bx .bz-btn:not(.ghost),.bz-shell .bz-btn:not(.ghost),body.bx .bx-plus,body.bx .ma-fab{background:linear-gradient(135deg,#087c60,#06654e);color:white;box-shadow:0 4px 12px #064e3b22}
-.sales-bar,.sales-summary{display:flex;align-items:end;flex-wrap:wrap;gap:12px}
-.sales-bar label{display:grid;gap:6px;color:var(--mut);font-size:12px;flex:1}
-.sales-bar :is(input,select,button),.sales-summary button{min-height:42px;border-radius:12px;min-width:0}
-.sales-summary{align-items:center;justify-content:space-between;margin:20px 0 12px}
-.sales-summary h3{margin:0;font-size:16px}
-.sales-note{white-space:pre-wrap;line-height:1.6}
-.sales-note:empty{display:none}
-.sales-body .crm-kpis{grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr));gap:10px}
-.sales-body .crm-kpi,.sales-body .bz-card{min-width:0;border:1px solid var(--line);border-radius:18px;background:var(--card);box-shadow:0 6px 22px #06251c08;overflow-wrap:anywhere}
-.sales-body .crm-kpi:first-child{background:linear-gradient(125deg,#06624e,#078362);color:white}
-.sales-body .crm-kpi:first-child span{color:#d0fae9}
-.sales-body .crm-kpi b{font-size:clamp(17px,2vw,23px);font-variant-numeric:tabular-nums}
-.sales-body .crm-grid2{grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr))}
-@media(min-width:761px){.sales-bar label{flex:0 1 180px}.sales-body .crm-kpis{grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}}
-@media(prefers-reduced-motion:no-preference){.sales-body .crm-kpi{transition:transform .18s ease}.sales-body .crm-kpi:hover{transform:translateY(-2px)}}
+.bz-side .bz-nav.on{background:#097457;color:white;border-color:transparent;box-shadow:none}
+.bz-shell .bz-btn:not(.ghost){background:#047857;color:white;box-shadow:none}

@@ -58,9 +58,20 @@ func TestSalesReportFirestore(t *testing.T) {
 	}
 	w := httptest.NewRecorder()
 	s.salesDashboard(w, httptest.NewRequest("GET", "/?days=1&through=2025-06-02", nil), c)
-	var report struct{ KPIs map[string]float64 }
+	var report struct {
+		KPIs  map[string]float64
+		Daily []map[string]any
+	}
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &report) != nil {
 		t.Fatal(w.Code, w.Body.String())
+	}
+	if len(report.Daily) != 1 || report.Daily[0]["date"] != "2025-06-02" {
+		t.Fatal(report.Daily)
+	}
+	for _, field := range []string{"leads", "qualified", "appointments", "won", "revenue"} {
+		if report.Daily[0][field] != report.KPIs[field] {
+			t.Errorf("%s daily mismatch: %v", field, report.Daily)
+		}
 	}
 	for key, want := range map[string]float64{"leads": 1, "qualified": 1, "appointments": 1, "won": 1, "revenue": 500, "monthlyGrowth": 25, "leadConv": 100} {
 		if report.KPIs[key] != want {
