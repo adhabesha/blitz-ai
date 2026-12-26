@@ -1,3 +1,4 @@
+import {connect} from "node:net";
 import {createRequire} from "node:module";
 import {createServer} from "node:http";
 import {readFileSync} from "node:fs";
@@ -20,16 +21,39 @@ const server = createServer((req,res) => {
 });
 if (!process.env.PWA_SITE) await new Promise(resolve => server.listen(0,"127.0.0.1",resolve));
 const base = process.env.PWA_SITE || "http://127.0.0.1:"+server.address().port;
-const context = await chromium.launchPersistentContext("",{executablePath:process.env.CHROME_BIN,viewport:{width:390,height:844}});
+// Chrome's offline emulation can leave service workers online. For the
+// live test, disconnect the test browser's HTTPS tunnels without reading TLS.
+const proxy = createServer();
+const sockets = new Set();
+proxy.on("connect",(req,client,head)=>{
+  if (disconnected) return client.destroy();
+  const [host,port]=req.url.split(":");
+  if (port!=="443" || !/^[a-z0-9.-]+$/.test(host)) return client.destroy();
+  const upstream = connect(443,host,()=>{
+    client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+    upstream.write(head);
+    upstream.pipe(client).pipe(upstream);
+  });
+  for(const socket of [client,upstream]){
+    sockets.add(socket);
+    socket.on("error",()=>socket.destroy());
+    socket.on("close",()=>sockets.delete(socket));
+  }
+});
+if (process.env.PWA_SITE) await new Promise(resolve=>proxy.listen(0,"127.0.0.1",resolve));
+const context = await chromium.launchPersistentContext("",{
+  proxy:process.env.PWA_SITE ? {server:"http://127.0.0.1:"+proxy.address().port} : undefined,
+  executablePath:process.env.CHROME_BIN,viewport:{width:390,height:844}});
 try {
-  if (process.env.PWA_SITE) await context.route(base+"/**", route => disconnected ? route.abort("internetdisconnected") : route.continue());
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
   await page.goto(base+"/crm",{waitUntil:"domcontentloaded",timeout:120000});
   await page.waitForFunction(() => navigator.serviceWorker.controller);
   const {installabilityErrors:errors} = await cdp.send("Page.getInstallabilityErrors");
   assert.deepEqual(errors,[]);
+  if (process.env.PWA_SITE) await page.waitForURL(base+"/app");
   disconnected = true;
+  for (const socket of sockets) socket.destroy();
   await context.setOffline(true);
   await page.reload({waitUntil:"domcontentloaded"});
   await page.getByText("You're offline").waitFor({timeout:4000});
@@ -43,4 +67,5 @@ try {
 } finally {
   await context.close();
   server.close();
+  if (proxy.listening) proxy.close();
 }
