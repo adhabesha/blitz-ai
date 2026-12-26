@@ -3,6 +3,8 @@ package main
 import (
 	"cloud.google.com/go/firestore"
 	"context"
+	"encoding/json"
+	"net/http/httptest"
 	"os"
 	"testing"
 )
@@ -84,6 +86,27 @@ func TestCompanyFirestore(t *testing.T) {
 	}
 	if campaignOwner(owner, a) == campaignOwner(owner, b) {
 		t.Fatal("shared record namespace")
+	}
+	seed, err := os.ReadFile("docs/seed/topform.company.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var setup companySetup
+	if err := json.Unmarshal(seed, &setup); err != nil {
+		t.Fatal(err)
+	}
+	setup.Step = 1
+	response := httptest.NewRecorder()
+	s.saveCompanySetup(response, &crmReq{ctx: ctx, uid: owner, cid: a}, &setup)
+	if response.Code != 200 {
+		t.Fatal(response.Body.String())
+	}
+	_, first, _ := s.coDoc(ctx, owner, a)
+	_, second, _ := s.coDoc(ctx, owner, b)
+	saved := first["setup"].(map[string]any)
+	if first["name"] != setup.Company.Name || first["useMain"] != true || second["setup"] != nil ||
+		saved["step"] != float64(1) || len(saved["offerings"].([]any)) != len(setup.Offerings) {
+		t.Fatal("company setup was lost or crossed companies")
 	}
 	id, _ := s.applyReply(ctx, wid, b, "same@example.test", "interested", "reply", true)
 	lead, err := ws.Collection("leads").Doc(id).Get(ctx)

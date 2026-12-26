@@ -39,14 +39,35 @@ func (s *server) crmAI(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method != http.MethodPost {
 		on, info := s.aiSettings(c.ctx, c.wid, c.cid)
-		jsonOut(w, map[string]any{"on": on, "info": info, "ready": aiReady()})
+		out := map[string]any{"on": on, "info": info, "ready": aiReady()}
+		if c.cid != "" && c.can("integrations", 'e') {
+			if _, data, ok := s.coDoc(c.ctx, c.uid, c.cid); ok {
+				out["companyId"], out["setup"] = c.cid, data["setup"]
+				out["name"], out["website"] = data["name"], data["website"]
+			}
+		}
+		jsonOut(w, out)
 		return
 	}
 	var in struct {
-		On, Generate      bool
-		Info, Test, Sites string
+		CompanyID, DraftURL string
+		Setup               *companySetup
+		On, Generate        bool
+		Info, Test, Sites   string
 	}
-	if !readBody(w, r, &in, 40<<10) {
+	if !readBody(w, r, &in, 512<<10) {
+		return
+	}
+	if in.CompanyID != c.cid && (in.CompanyID != "" || in.Setup != nil) {
+		http.Error(w, "Company changed. Reopen setup.", 409)
+		return
+	}
+	if in.DraftURL != "" {
+		s.draftOffering(w, c, in.DraftURL)
+		return
+	}
+	if in.Setup != nil {
+		s.saveCompanySetup(w, c, in.Setup)
 		return
 	}
 	in.Info, in.Test = strings.TrimSpace(in.Info), strings.TrimSpace(in.Test)
