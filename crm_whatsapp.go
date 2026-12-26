@@ -20,7 +20,7 @@ import (
 func waFailure(code int) string {
 	switch code {
 	case 131030:
-		return "WhatsApp rejected this recipient (131030). For a test sender, add and verify the recipient in Meta’s WhatsApp API Setup. For customer chats, check the registered business Phone Number ID in Lead sources."
+		return "WhatsApp rejected this recipient (131030). For a test sender, add and verify the recipient in Metaâ€™s WhatsApp API Setup. For customer chats, check the registered business Phone Number ID in Lead sources."
 	case 131047:
 		return "The WhatsApp 24-hour reply window has closed (131047). Wait for a new message or use an approved template."
 	case 190:
@@ -140,8 +140,13 @@ func (s *server) crmWhatsAppConnect(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Meta did not accept that Phone number ID and token: "+trunc(strings.ReplaceAll(err.Error(), in.Token, "***"), 160), 400)
 		return
 	}
-	_, err := s.db.Collection("crm_pages").Doc(in.PhoneID).Set(c.ctx, map[string]any{"wid": c.wid, "ownerUid": c.uid, "kind": "whatsapp", "cid": c.cid, "token": in.Token, "display": info.Display,
-		"name": "WhatsApp " + firstNonEmptyStr(info.Display, info.Name)})
+	data := map[string]any{"wid": c.wid, "ownerUid": c.uid, "kind": "whatsapp", "cid": c.cid, "token": in.Token, "display": info.Display,
+		"name": "WhatsApp " + firstNonEmptyStr(info.Display, info.Name)}
+	if err := lockTokens(data, "token"); err != nil {
+		http.Error(w, "Cannot store connection", 500)
+		return
+	}
+	_, err := s.db.Collection("crm_pages").Doc(in.PhoneID).Set(c.ctx, data)
 	if err != nil {
 		http.Error(w, "Could not save.", 500)
 		return
@@ -214,7 +219,11 @@ func (s *server) waEvents(body []byte) {
 				s.hookLog(ctx, "", "whatsapp event", "Received for phone number ID "+pid+" but no workspace has it connected. Add it under Lead sources > WhatsApp.")
 				continue
 			}
-			wid, tok := sv(d.Data(), "wid"), "wa:"+sv(d.Data(), "token")
+			token, err := readToken(d.Data(), "token")
+			if err != nil || token == "" {
+				continue
+			}
+			wid, tok := sv(d.Data(), "wid"), "wa:"+token
 			for _, m := range ch.Value.Messages {
 				name := ""
 				for _, c := range ch.Value.Contacts {
@@ -224,13 +233,13 @@ func (s *server) waEvents(body []byte) {
 				}
 				name = firstNonEmptyStr(name, "+"+m.From)
 				text := strings.TrimSpace(m.Text.Body)
-				s.hookLog(ctx, wid, "whatsapp event", "Message from "+name+" ("+m.Type+")")
+				s.hookLog(ctx, campaignOwner(wid, sv(d.Data(), "cid")), "whatsapp event", "Message from "+name+" ("+m.Type+")")
 				voice := false
 				if m.Type == "audio" && m.Audio.ID != "" {
-					if t, err := s.waTranscribe(ctx, sv(d.Data(), "token"), m.Audio.ID); err == nil && t != "" {
+					if t, err := s.waTranscribe(ctx, token, m.Audio.ID); err == nil && t != "" {
 						text, voice = t, true
 					} else {
-						s.hookLog(ctx, wid, "whatsapp event", "Could not transcribe a voice note")
+						s.hookLog(ctx, campaignOwner(wid, sv(d.Data(), "cid")), "whatsapp event", "Could not transcribe a voice note")
 					}
 				}
 				if text == "" {

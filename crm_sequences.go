@@ -49,16 +49,6 @@ func firstWord(n string) string {
 	return "there"
 }
 
-func (s *server) leadByEmail(ctx context.Context, wid, email string) (string, map[string]any) {
-	it := s.crmWS(wid).Collection("leads").Where("email", "==", strings.ToLower(email)).Limit(1).Documents(ctx)
-	defer it.Stop()
-	d, err := it.Next()
-	if err != nil {
-		return "", nil
-	}
-	return d.Ref.ID, d.Data()
-}
-
 func (s *server) seqStat(ctx context.Context, wid, sid, key string) {
 	if sid == "" {
 		return
@@ -116,8 +106,8 @@ func (s *server) crmSequences(w http.ResponseWriter, r *http.Request) {
 	jsonOut(w, map[string]any{"items": out})
 }
 
-func (s *server) outboundReady(ws map[string]any) string {
-	o := obOf(ws)
+func (s *server) outboundReady(ws map[string]any, cid string) string {
+	o := obOf(ws, cid)
 	switch {
 	case !mailConfigured():
 		return "Email sending is not set up. Add MAIL_FROM and SMTP_HOST, SMTP_USER, SMTP_PASS in Admin (use your own mailbox for outreach)."
@@ -174,7 +164,7 @@ func (s *server) crmSequenceSave(w http.ResponseWriter, r *http.Request) {
 		in.DailyLimit = 200
 	}
 	if in.Active {
-		if m := s.outboundReady(c.ws); m != "" {
+		if m := s.outboundReady(c.ws, c.cid); m != "" {
 			http.Error(w, m, 400)
 			return
 		}
@@ -196,6 +186,10 @@ func (s *server) crmSequenceSave(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "bad request", 400)
 			return
 		}
+		if !c.ownsRecord("sequences", id) {
+			http.Error(w, "Not found", 404)
+			return
+		}
 		if _, err := col.Doc(id).Set(c.ctx, f, firestoreMerge()); err != nil {
 			http.Error(w, "Could not save.", 500)
 			return
@@ -215,6 +209,10 @@ func (s *server) crmSequenceDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct{ ID string }
 	if !readBody(w, r, &in, 2<<10) || in.ID == "" || strings.Contains(in.ID, "/") {
+		return
+	}
+	if !c.ownsRecord("sequences", in.ID) {
+		http.Error(w, "Not found", 404)
 		return
 	}
 	it := s.db.Collection("crm_enroll").Where("wid", "==", c.wid).Where("seqId", "==", in.ID).Limit(500).Documents(c.ctx)
@@ -251,7 +249,7 @@ func (s *server) crmSequenceEnroll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sd, err := s.crmWS(c.wid).Collection("sequences").Doc(in.SeqID).Get(c.ctx)
-	if err != nil {
+	if err != nil || !c.inCo(sd.Data()) {
 		http.Error(w, "Sequence not found.", 404)
 		return
 	}
@@ -268,7 +266,7 @@ func (s *server) crmSequenceEnroll(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		ld, err := s.crmWS(c.wid).Collection("leads").Doc(lid).Get(c.ctx)
-		if err != nil || !c.sees("leads", ld.Data()) {
+		if err != nil || !c.sees("leads", ld.Data()) || sv(ld.Data(), "cid") != sv(sd.Data(), "cid") {
 			continue
 		}
 		x := ld.Data()
@@ -304,6 +302,10 @@ func (s *server) crmEnrollments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sid := r.URL.Query().Get("seqId")
+	if !c.ownsRecord("sequences", sid) {
+		http.Error(w, "Not found", 404)
+		return
+	}
 	it := s.db.Collection("crm_enroll").Where("wid", "==", c.wid).Where("seqId", "==", sid).Limit(300).Documents(c.ctx)
 	defer it.Stop()
 	out := []map[string]any{}
@@ -339,7 +341,7 @@ func (s *server) crmEnrollStop(w http.ResponseWriter, r *http.Request) {
 	}
 	ref := s.db.Collection("crm_enroll").Doc(in.ID)
 	d, err := ref.Get(c.ctx)
-	if err != nil || sv(d.Data(), "wid") != c.wid {
+	if err != nil || sv(d.Data(), "wid") != c.wid || !c.ownsRecord("sequences", sv(d.Data(), "seqId")) {
 		http.Error(w, "Not found", 404)
 		return
 	}
@@ -433,8 +435,8 @@ func (s *server) outboundTick() {
 			}
 			wss[wid] = ws
 		}
-		o := obOf(ws)
-		if s.outboundReady(ws) != "" {
+		o := obOf(ws, sv(sq, "cid"))
+		if s.outboundReady(ws, sv(sq, "cid")) != "" {
 			continue
 		}
 		wb, _ := sq["weekdaysOnly"].(bool)
@@ -589,15 +591,18 @@ func (s *server) unsubscribe(w http.ResponseWriter, r *http.Request) {
 	wid, em := sv(x, "wid"), sv(x, "email")
 	s.suppress(ctx, wid, em, "unsubscribed")
 	s.stopAllFor(ctx, wid, em, "unsubscribed", "")
-	if lid, ld := s.leadByEmail(ctx, wid, em); lid != "" {
-		s.crmLog(ctx, wid, "leads", lid, sv(ld, "name"), "note", "Unsubscribed from email outreach", "", sv(ld, "ownerUid"))
+	if lid := sv(x, "leadId"); lid != "" {
+		if lead, err := s.crmWS(wid).Collection("leads").Doc(lid).Get(ctx); err == nil {
+			ld := lead.Data()
+			s.crmLog(ctx, wid, "leads", lid, sv(ld, "name"), "note", "Unsubscribed from email outreach", "", sv(ld, "ownerUid"))
+		}
 	}
 	s.seqStat(ctx, wid, sv(x, "seqId"), "unsub")
 	page("You are unsubscribed", "<p>You will not receive any more emails from this sender.</p>")
 }
 
 // stopAllFor ends every running sequence for one address in a workspace.
-func (s *server) stopAllFor(ctx context.Context, wid, email, status, onlySeq string) int {
+func (s *server) stopAllFor(ctx context.Context, wid, email, status, cid string) int {
 	it := s.db.Collection("crm_enroll").Where("wid", "==", wid).Where("email", "==", strings.ToLower(email)).Limit(50).Documents(ctx)
 	defer it.Stop()
 	n := 0
@@ -605,6 +610,12 @@ func (s *server) stopAllFor(ctx context.Context, wid, email, status, onlySeq str
 		d, err := it.Next()
 		if err != nil {
 			break
+		}
+		if status == "replied" {
+			seq, err := s.crmWS(wid).Collection("sequences").Doc(sv(d.Data(), "seqId")).Get(ctx)
+			if err != nil || sv(seq.Data(), "cid") != cid {
+				continue
+			}
 		}
 		if sv(d.Data(), "status") == "active" {
 			d.Ref.Set(ctx, map[string]any{"status": status, "nextAt": farFuture}, firestoreMerge())
@@ -687,7 +698,7 @@ Return JSON only: {"label":"","summary":"","suggested_reply":""}`, clip(o.Offer,
 }
 
 // applyReply updates the lead and the running sequences after a reply has a label.
-func (s *server) applyReply(ctx context.Context, wid, email, label, summary string, firstTime bool) (leadID, leadName string) {
+func (s *server) applyReply(ctx context.Context, wid, cid, email, label, summary string, firstTime bool) (leadID, leadName string) {
 	em := strings.ToLower(email)
 	switch label {
 	case "bounce":
@@ -699,16 +710,13 @@ func (s *server) applyReply(ctx context.Context, wid, email, label, summary stri
 	case "out_of_office":
 		// keep the sequence running
 	default:
-		if firstTime {
-			s.stopAllFor(ctx, wid, em, "replied", "")
-		} else {
-			s.stopAllFor(ctx, wid, em, "replied", "")
-		}
+		s.stopAllFor(ctx, wid, em, "replied", cid)
 	}
-	lid, ld := s.leadByEmail(ctx, wid, em)
-	if lid == "" {
+	lead, err := matchingContact(ctx, s.crmWS(wid).Collection("leads"), "email", em, cid)
+	if err != nil {
 		return "", ""
 	}
+	lid, ld := lead.Ref.ID, lead.Data()
 	st := sv(ld, "status")
 	up := map[string]any{"updatedAt": time.Now()}
 	switch {
@@ -723,14 +731,14 @@ func (s *server) applyReply(ctx context.Context, wid, email, label, summary stri
 	if firstTime {
 		s.crmLog(ctx, wid, "leads", lid, sv(ld, "name"), "email", "Replied ("+strings.ReplaceAll(label, "_", " ")+"): "+summary, "", sv(ld, "ownerUid"))
 		if label == "interested" || label == "follow_up" {
-			s.crmWS(wid).Collection("tasks").NewDoc().Set(ctx, map[string]any{"title": "Reply to " + sv(ld, "name") + " (" + strings.ReplaceAll(label, "_", " ") + ")", "due": time.Now().Add(24 * time.Hour).Format("2006-01-02"),
+			s.crmWS(wid).Collection("tasks").NewDoc().Set(ctx, map[string]any{"cid": cid, "title": "Reply to " + sv(ld, "name") + " (" + strings.ReplaceAll(label, "_", " ") + ")", "due": time.Now().Add(24 * time.Hour).Format("2006-01-02"),
 				"done": false, "priority": ifs(label == "interested", "high", "normal"), "assigneeUid": sv(ld, "ownerUid"), "relType": "leads", "relId": lid, "relName": sv(ld, "name"), "createdAt": time.Now(), "updatedAt": time.Now()})
 		}
 	}
 	return lid, sv(ld, "name")
 }
 
-func (s *server) inboxIngest(ctx context.Context, wid, from, subj, text, src string) (string, string, error) {
+func (s *server) inboxIngest(ctx context.Context, wid, cid, from, subj, text, src string) (string, string, error) {
 	addr, name := strings.ToLower(strings.TrimSpace(from)), ""
 	if a, err := mail.ParseAddress(from); err == nil {
 		addr, name = strings.ToLower(a.Address), a.Name
@@ -746,17 +754,11 @@ func (s *server) inboxIngest(ctx context.Context, wid, from, subj, text, src str
 	if wd != nil {
 		ws = wd.Data()
 	}
-	label, summary, suggest := s.classifyReply(ctx, obOf(ws), addr, subj, text)
-	lid, lname := s.applyReply(ctx, wid, addr, label, summary, true)
-	lcid := ""
-	if lid != "" {
-		if ld, e := s.crmWS(wid).Collection("leads").Doc(lid).Get(ctx); e == nil {
-			lcid = sv(ld.Data(), "cid")
-		}
-	}
+	label, summary, suggest := s.classifyReply(ctx, obOf(ws, cid), addr, subj, text)
+	lid, lname := s.applyReply(ctx, wid, cid, addr, label, summary, true)
 	ref := s.crmWS(wid).Collection("inbox").NewDoc()
 	_, err := ref.Set(ctx, map[string]any{"from": addr, "fromName": firstNonEmptyStr(name, lname), "subject": clip(subj, 200), "text": text, "label": label, "summary": summary, "suggest": suggest,
-		"leadId": lid, "leadName": lname, "handled": false, "source": src, "receivedAt": time.Now(), "cid": lcid})
+		"leadId": lid, "leadName": lname, "handled": false, "source": src, "receivedAt": time.Now(), "cid": cid})
 	return ref.ID, label, err
 }
 
@@ -795,9 +797,9 @@ func (s *server) crmMailInbound(w http.ResponseWriter, r *http.Request) {
 	wd, err := s.crmWS(parts[0]).Get(ctx)
 	sec := ""
 	if err == nil {
-		sec = sv(wd.Data(), "inboundSecret")
+		sec, err = readToken(wd.Data(), "inboundSecret")
 	}
-	if sec == "" || subtle.ConstantTimeCompare([]byte(sec), []byte(parts[1])) != 1 {
+	if err != nil || sec == "" || subtle.ConstantTimeCompare([]byte(sec), []byte(parts[1])) != 1 {
 		http.Error(w, "not found", 404)
 		return
 	}
@@ -823,7 +825,12 @@ func (s *server) crmMailInbound(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "missing from, subject or text", 400)
 		return
 	}
-	id, label, err := s.inboxIngest(ctx, parts[0], from, subj, text, "forwarded")
+	cid := r.URL.Query().Get("c")
+	if cid != "" && !reCID.MatchString(cid) {
+		http.Error(w, "Invalid company", 400)
+		return
+	}
+	id, label, err := s.inboxIngest(ctx, parts[0], cid, from, subj, text, "forwarded")
 	if err != nil {
 		http.Error(w, err.Error(), 400)
 		return
@@ -876,7 +883,7 @@ func (s *server) crmInboxAdd(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(c.ctx, 50*time.Second)
 	defer cancel()
-	id, label, err := s.inboxIngest(ctx, c.wid, in.From, in.Subject, in.Text, "pasted")
+	id, label, err := s.inboxIngest(ctx, c.wid, c.cid, in.From, in.Subject, in.Text, "pasted")
 	if err != nil {
 		http.Error(w, "That sender address is not valid.", 400)
 		return
@@ -904,7 +911,7 @@ func (s *server) crmInboxHandle(w http.ResponseWriter, r *http.Request) {
 	}
 	ref := s.crmWS(c.wid).Collection("inbox").Doc(in.ID)
 	d, err := ref.Get(c.ctx)
-	if err != nil {
+	if err != nil || !c.inCo(d.Data()) {
 		http.Error(w, "Not found", 404)
 		return
 	}
@@ -919,7 +926,7 @@ func (s *server) crmInboxHandle(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Label != "" && inList(inboxLabels, in.Label) && in.Label != sv(d.Data(), "label") {
 		up["label"] = in.Label
-		s.applyReply(c.ctx, c.wid, sv(d.Data(), "from"), in.Label, sv(d.Data(), "summary"), false)
+		s.applyReply(c.ctx, c.wid, sv(d.Data(), "cid"), sv(d.Data(), "from"), in.Label, sv(d.Data(), "summary"), false)
 	}
 	if len(up) > 0 {
 		ref.Set(c.ctx, up, firestoreMerge())
@@ -943,7 +950,7 @@ func (s *server) crmInboxReply(w http.ResponseWriter, r *http.Request) {
 	}
 	ref := s.crmWS(c.wid).Collection("inbox").Doc(in.ID)
 	d, err := ref.Get(c.ctx)
-	if err != nil {
+	if err != nil || !c.inCo(d.Data()) {
 		http.Error(w, "Not found", 404)
 		return
 	}
@@ -952,7 +959,7 @@ func (s *server) crmInboxReply(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "This person unsubscribed or the address bounced, so no email can be sent to it.", 400)
 		return
 	}
-	o := obOf(c.ws)
+	o := obOf(c.ws, c.cid)
 	hdr := map[string]string{}
 	if o.ReplyTo != "" {
 		hdr["Reply-To"] = o.ReplyTo
@@ -987,7 +994,7 @@ func (s *server) crmSequenceTest(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Write a subject and a message first.", 400)
 		return
 	}
-	if m := s.outboundReady(c.ws); m != "" {
+	if m := s.outboundReady(c.ws, c.cid); m != "" {
 		http.Error(w, m, 400)
 		return
 	}
@@ -999,7 +1006,7 @@ func (s *server) crmSequenceTest(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	en := map[string]any{"email": c.email, "name": "Alex Sample", "company": "Sample Company", "title": "Managing Director"}
 	st := map[string]any{"subject": "[TEST] " + in.Subject, "body": in.Body}
-	if err := s.sendSeqMail(ctx, "00000000000000000000", en, st, obOf(c.ws)); err != nil {
+	if err := s.sendSeqMail(ctx, "00000000000000000000", en, st, obOf(c.ws, c.cid)); err != nil {
 		http.Error(w, "Could not send: "+trunc(err.Error(), 200), 502)
 		return
 	}

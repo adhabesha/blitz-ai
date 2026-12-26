@@ -116,8 +116,14 @@ type obSettings struct {
 	Tz                                         int
 }
 
-func obOf(ws map[string]any) obSettings {
-	m, _ := ws["outbound"].(map[string]any)
+func outboundKey(cid string) string {
+	if cid == "" {
+		return "outbound"
+	}
+	return "outbound_" + cid
+}
+func obOf(ws map[string]any, cid string) obSettings {
+	m, _ := ws[outboundKey(cid)].(map[string]any)
 	return obSettings{Offer: sv(m, "offer"), FromName: sv(m, "fromName"), Company: sv(m, "company"), Address: firstNonEmptyStr(sv(m, "address"), env("COMPANY_ADDRESS")),
 		ReplyTo: firstNonEmptyStr(sv(m, "replyTo"), env("REPLY_TO")), Tz: int(nv(m, "tz"))}
 }
@@ -150,7 +156,7 @@ func (s *server) crmObSettings(w http.ResponseWriter, r *http.Request) {
 		if in.Tz < -12 || in.Tz > 14 {
 			in.Tz = 0
 		}
-		_, err := s.crmWS(c.wid).Set(c.ctx, map[string]any{"outbound": map[string]any{"offer": ctext(in.Offer, 1500), "fromName": clip(in.FromName, 80), "company": clip(in.Company, 120), "address": clip(in.Address, 200), "replyTo": clip(in.ReplyTo, 160), "tz": in.Tz}}, firestoreMerge())
+		_, err := s.crmWS(c.wid).Set(c.ctx, map[string]any{outboundKey(c.cid): map[string]any{"offer": ctext(in.Offer, 1500), "fromName": clip(in.FromName, 80), "company": clip(in.Company, 120), "address": clip(in.Address, 200), "replyTo": clip(in.ReplyTo, 160), "tz": in.Tz}}, firestoreMerge())
 		if err != nil {
 			http.Error(w, "Could not save.", 500)
 			return
@@ -158,15 +164,22 @@ func (s *server) crmObSettings(w http.ResponseWriter, r *http.Request) {
 		jsonOut(w, map[string]bool{"ok": true})
 		return
 	}
-	secret := sv(c.ws, "inboundSecret")
+	secret, err := readToken(c.ws, "inboundSecret")
+	if err != nil {
+		http.Error(w, "Cannot read webhook", 500)
+		return
+	}
 	if secret == "" {
 		secret = randHex(12)
-		s.crmWS(c.wid).Set(c.ctx, map[string]any{"inboundSecret": secret}, firestoreMerge())
+		if err := s.saveHook(c.ctx, c.wid, "inboundSecret", secret); err != nil {
+			http.Error(w, "Cannot save webhook", 500)
+			return
+		}
 	}
-	o := obOf(c.ws)
+	o := obOf(c.ws, c.cid)
 	jsonOut(w, map[string]any{
 		"offer": o.Offer, "fromName": o.FromName, "company": o.Company, "address": o.Address, "replyTo": o.ReplyTo, "tz": o.Tz,
-		"inboundUrl": baseURL(r) + "/api/crm/inbound/" + c.wid + "/" + secret,
+		"inboundUrl": baseURL(r) + "/api/crm/inbound/" + c.wid + "/" + secret + ifs(c.cid != "", "?c="+c.cid, ""),
 		"mailReady":  mailConfigured(), "smtp": smtpReady(), "baseUrl": env("BASE_URL") != "",
 		"apollo": env("APOLLO_API_KEY") != "", "hunter": env("HUNTER_API_KEY") != "", "ai": aiReady(),
 	})
@@ -263,17 +276,19 @@ func (s *server) apolloSearch(ctx context.Context, q prospectQ) ([]prospect, err
 	}
 	type enr struct {
 		Person struct {
-			First        string `json:"first_name"`
-			Last         string `json:"last_name"`
-			Name         string `json:"name"`
-			Email        string `json:"email"`
-			EmailStatus  string `json:"email_status"`
-			Title        string `json:"title"`
-			Linkedin     string `json:"linkedin_url"`
-			City         string `json:"city"`
-			State        string `json:"state"`
-			Country      string `json:"country"`
-			Phones       []struct{ SanitizedNumber string `json:"sanitized_number"` } `json:"phone_numbers"`
+			First       string `json:"first_name"`
+			Last        string `json:"last_name"`
+			Name        string `json:"name"`
+			Email       string `json:"email"`
+			EmailStatus string `json:"email_status"`
+			Title       string `json:"title"`
+			Linkedin    string `json:"linkedin_url"`
+			City        string `json:"city"`
+			State       string `json:"state"`
+			Country     string `json:"country"`
+			Phones      []struct {
+				SanitizedNumber string `json:"sanitized_number"`
+			} `json:"phone_numbers"`
 			Organization struct {
 				Name     string  `json:"name"`
 				Website  string  `json:"website_url"`
@@ -725,7 +740,7 @@ func (s *server) crmProspectSearch(w http.ResponseWriter, r *http.Request) {
 			noMail++
 			p.EmailStatus = "no email found"
 		}
-		ref := col.Doc(p.id())
+		ref := col.Doc(campaignOwner(p.id(), c.cid))
 		if _, e := ref.Create(c.ctx, c.tag(p.doc(c.uid))); e != nil {
 			dup++
 		} else {
@@ -837,7 +852,7 @@ func (s *server) crmProspectLookup(w http.ResponseWriter, r *http.Request) {
 	saved := false
 	if in.Save && len(cands) > 0 {
 		p := prospect{Name: clip(in.Name, 120), Title: in.Title, Company: firstNonEmptyStr(in.Company, dom), Domain: dom, Email: cands[0].Email, EmailStatus: cands[0].Status, Source: "lookup"}
-		if _, err := s.crmWS(c.wid).Collection("prospects").Doc(p.id()).Create(c.ctx, c.tag(p.doc(c.uid))); err == nil {
+		if _, err := s.crmWS(c.wid).Collection("prospects").Doc(campaignOwner(p.id(), c.cid)).Create(c.ctx, c.tag(p.doc(c.uid))); err == nil {
 			saved = true
 		}
 	}
@@ -877,7 +892,7 @@ func (s *server) crmProspectPromote(w http.ResponseWriter, r *http.Request) {
 	leadIDs := []string{}
 	for _, id := range in.IDs {
 		d, err := col.Doc(id).Get(c.ctx)
-		if err != nil {
+		if err != nil || !c.inCo(d.Data()) {
 			continue
 		}
 		x := d.Data()
@@ -926,6 +941,9 @@ func (s *server) crmProspectDelete(w http.ResponseWriter, r *http.Request) {
 		if i >= 500 || id == "" || strings.Contains(id, "/") {
 			continue
 		}
+		if !c.ownsRecord("prospects", id) {
+			continue
+		}
 		if _, err := s.crmWS(c.wid).Collection("prospects").Doc(id).Delete(c.ctx); err == nil {
 			n++
 		}
@@ -961,6 +979,10 @@ func (s *server) crmProspectEdit(w http.ResponseWriter, r *http.Request) {
 	if em != "" {
 		up["emailStatus"] = "entered by hand"
 	}
+	if !c.ownsRecord("prospects", in.ID) {
+		http.Error(w, "Not found", 404)
+		return
+	}
 	if _, err := s.crmWS(c.wid).Collection("prospects").Doc(in.ID).Set(c.ctx, up, firestoreMerge()); err != nil {
 		http.Error(w, "Could not save.", 500)
 		return
@@ -984,7 +1006,7 @@ func (s *server) crmProspectFind(w http.ResponseWriter, r *http.Request) {
 	}
 	ref := s.crmWS(c.wid).Collection("prospects").Doc(in.ID)
 	d, err := ref.Get(c.ctx)
-	if err != nil {
+	if err != nil || !c.inCo(d.Data()) {
 		http.Error(w, "Not found", 404)
 		return
 	}
@@ -1062,7 +1084,7 @@ func (s *server) crmOutreachDraft(w http.ResponseWriter, r *http.Request) {
 			in.Name, in.Title, in.Company, in.Notes = firstNonEmptyStr(in.Name, sv(x, "name")), firstNonEmptyStr(in.Title, sv(x, "title")), firstNonEmptyStr(in.Company, sv(x, "company")), firstNonEmptyStr(in.Notes, sv(x, "notes"))
 		}
 	}
-	o := obOf(c.ws)
+	o := obOf(c.ws, c.cid)
 	offer := firstNonEmptyStr(clip(in.Offer, 800), o.Offer)
 	if offer == "" {
 		http.Error(w, "Describe what you sell first (Outbound > Settings > What you offer).", 400)

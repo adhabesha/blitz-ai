@@ -1,9 +1,9 @@
 package main
 
 import (
-	"errors"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"sort"
 	"strings"
@@ -23,6 +23,7 @@ var crmModules = []string{"leads", "deals", "contacts", "companies", "tasks", "r
 
 // v view, c create, e edit, d delete, x import/export
 var crmPerms = map[string]map[string]string{
+	"agent":     {"leads": "vce", "contacts": "vce", "tasks": "vce", "deals": "v"},
 	"owner":     {"leads": "vcedx", "deals": "vcedx", "contacts": "vcedx", "companies": "vcedx", "tasks": "vcedx", "reports": "vx", "team": "vcedx", "integrations": "vced"},
 	"admin":     {"leads": "vcedx", "deals": "vcedx", "contacts": "vcedx", "companies": "vcedx", "tasks": "vcedx", "reports": "vx", "team": "vced", "integrations": "vced"},
 	"manager":   {"leads": "vcedx", "deals": "vcedx", "contacts": "vcedx", "companies": "vcedx", "tasks": "vcedx", "reports": "vx", "team": "v"},
@@ -31,8 +32,8 @@ var crmPerms = map[string]map[string]string{
 	"support":   {"leads": "v", "deals": "v", "contacts": "vce", "companies": "vce", "tasks": "vce"},
 	"viewer":    {"leads": "v", "deals": "v", "contacts": "v", "companies": "v", "tasks": "v", "reports": "v"},
 }
-var crmRank = map[string]int{"owner": 7, "admin": 6, "manager": 5, "marketing": 4, "sales": 3, "support": 2, "viewer": 1}
-var crmDefScope = map[string]string{"owner": "all", "admin": "all", "manager": "dept", "marketing": "all", "sales": "own", "support": "own", "viewer": "all"}
+var crmRank = map[string]int{"owner": 7, "admin": 6, "manager": 5, "marketing": 4, "agent": 3, "sales": 3, "support": 2, "viewer": 1}
+var crmDefScope = map[string]string{"owner": "all", "admin": "all", "manager": "dept", "marketing": "all", "agent": "own", "sales": "own", "support": "own", "viewer": "all"}
 
 var crmLeadStatus = []string{"new", "contacted", "qualified", "unqualified", "converted"}
 var crmDealStage = []string{"new", "qualified", "proposal", "negotiation", "won", "lost"}
@@ -117,7 +118,6 @@ type crmReq struct {
 	ws       map[string]any
 	deptSet  map[string]bool // lazily built: uids visible through my department
 	cid      string          // active company ("" = every company)
-	cmain    bool            // the active company is the main one: it also owns records created before companies existed
 }
 
 func (s *server) crmAuth(r *http.Request) (*crmReq, error) {
@@ -134,11 +134,20 @@ func (s *server) crmAuth(r *http.Request) (*crmReq, error) {
 	c.email = strings.ToLower(strings.TrimSpace(c.email))
 	c.verified, _ = t.Claims["email_verified"].(bool)
 	if h := strings.TrimSpace(r.Header.Get("X-Company")); h != "" {
-		info, ok := s.companyInfo(r.Context(), t.UID, h)
-		if !ok {
+		if !reCID.MatchString(h) {
 			return nil, errors.New("unknown company")
 		}
-		c.cid, c.cmain = h, info.UseMain
+		_, ok := s.companyInfo(r.Context(), t.UID, h)
+		if !ok {
+			wid := s.userWID(c.ctx, c.uid)
+			if wid == "" || s.workspaceRole(c.ctx, wid, c.uid) != "agent" {
+				return nil, errors.New("unknown company")
+			}
+			if _, err := s.crmWS(wid).Collection("brands").Doc(h).Get(c.ctx); err != nil {
+				return nil, errors.New("unknown company")
+			}
+		}
+		c.cid = h
 	}
 	if fb, ok := t.Claims["firebase"].(map[string]any); ok {
 		if p, _ := fb["sign_in_provider"].(string); p == "google.com" {
@@ -167,7 +176,7 @@ func (c *crmReq) load() (state string, err error) {
 				if i := strings.Index(name, "@"); i > 0 {
 					name = name[:i]
 				}
-				mem := map[string]any{"uid": c.uid, "email": c.email, "name": name, "role": sv(x, "role"), "dept": sv(x, "dept"), "scope": sv(x, "scope"), "status": "active", "joinedAt": time.Now()}
+				mem := map[string]any{"uid": c.uid, "email": c.email, "name": name, "role": sv(x, "role"), "agentCompany": sv(x, "agentCompany"), "dept": sv(x, "dept"), "scope": sv(x, "scope"), "status": "active", "joinedAt": time.Now()}
 				if _, e := c.s.crmWS(wid).Collection("members").Doc(c.uid).Set(c.ctx, mem); e != nil {
 					return "", e
 				}
@@ -189,6 +198,13 @@ func (c *crmReq) load() (state string, err error) {
 		return "disabled", nil
 	}
 	c.role = sv(c.m, "role")
+	if c.role == "agent" {
+		assigned := sv(c.m, "agentCompany")
+		if c.cid != "" && c.cid != assigned {
+			return "disabled", nil
+		}
+		c.cid = assigned
+	}
 	if crmPerms[c.role] == nil {
 		c.role = "viewer"
 	}
@@ -321,6 +337,9 @@ func (c *crmReq) deptUIDs() map[string]bool {
 }
 
 func (c *crmReq) sees(e string, d map[string]any) bool {
+	if !c.inCo(d) {
+		return false
+	}
 	if c.scope == "all" {
 		return true
 	}
@@ -353,7 +372,7 @@ func (c *crmReq) list(e string) []map[string]any {
 		}
 		x := d.Data()
 		x["id"] = d.Ref.ID
-		if c.sees(e, x) && c.inCo(x) {
+		if c.sees(e, x) {
 			out = append(out, x)
 		}
 	}
@@ -642,7 +661,12 @@ func (s *server) crmDelete(w http.ResponseWriter, r *http.Request) {
 // ---------------------------------------------------------------- activities
 
 func (s *server) crmLog(ctx context.Context, wid, relType, relID, relName, typ, text, by, owner string) {
+	parent, err := s.crmWS(wid).Collection(relType).Doc(relID).Get(ctx)
+	if err != nil {
+		return
+	}
 	s.crmWS(wid).Collection("activities").NewDoc().Set(ctx, map[string]any{
+		"cid":     sv(parent.Data(), "cid"),
 		"relType": relType, "relId": relID, "relName": clip(relName, 120), "type": typ, "text": ctext(text, 2000), "byUid": by, "ownerUid": owner, "at": time.Now(),
 	})
 }
@@ -680,6 +704,9 @@ func (s *server) crmActivities(w http.ResponseWriter, r *http.Request) {
 		}
 		x := d.Data()
 		x["id"] = d.Ref.ID
+		if rid == "" && !c.inCo(x) {
+			continue
+		}
 		if rid == "" && c.scope != "all" && sv(x, "byUid") != c.uid && sv(x, "ownerUid") != c.uid && !(c.scope == "dept" && c.deptUIDs()[sv(x, "ownerUid")]) {
 			continue
 		}
@@ -967,12 +994,15 @@ func (c *crmReq) tag(m map[string]any) map[string]any {
 	return m
 }
 
-// inCo reports whether a record belongs in the active company's view. Records made before companies existed
-// have no company tag; they belong to the main company, and show everywhere when no company is selected.
-func (c *crmReq) inCo(x map[string]any) bool {
-	if c.cid == "" {
-		return true
+func (c *crmReq) ownsRecord(collection, id string) bool {
+	if id == "" || strings.Contains(id, "/") {
+		return false
 	}
-	t := sv(x, "cid")
-	return t == c.cid || (t == "" && c.cmain)
+	d, err := c.s.crmWS(c.wid).Collection(collection).Doc(id).Get(c.ctx)
+	return err == nil && c.inCo(d.Data())
+}
+
+// Untagged records remain in the workspace overview. Agents stay in their assigned company.
+func (c *crmReq) inCo(x map[string]any) bool {
+	return (c.cid == "" && c.role != "agent") || sv(x, "cid") == c.cid
 }

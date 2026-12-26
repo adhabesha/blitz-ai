@@ -102,18 +102,16 @@ func (s *server) hookLog(ctx context.Context, wid, kind, detail string) {
 	ref.Set(ctx, map[string]any{"items": items})
 }
 
-func (s *server) hookLogOf(ctx context.Context, wid string) []map[string]any {
+func (s *server) hookLogOf(ctx context.Context, wid, cid string) []map[string]any {
 	var out []map[string]any
-	for _, id := range []string{wid, "_unmatched"} {
-		d, err := s.db.Collection("crm_hooklog").Doc(id).Get(ctx)
-		if err != nil {
-			continue
-		}
-		its, _ := d.Data()["items"].([]any)
-		for _, x := range its {
-			if m, ok := x.(map[string]any); ok {
-				out = append(out, m)
-			}
+	d, err := s.db.Collection("crm_hooklog").Doc(campaignOwner(wid, cid)).Get(ctx)
+	if err != nil {
+		return nil
+	}
+	items, _ := d.Data()["items"].([]any)
+	for _, x := range items {
+		if m, ok := x.(map[string]any); ok {
+			out = append(out, m)
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return timeOf(out[i]["at"]).After(timeOf(out[j]["at"])) })
@@ -154,7 +152,11 @@ func (s *server) crmHook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	wd, err := s.crmWS(parts[0]).Get(r.Context())
-	if err != nil || subtle.ConstantTimeCompare([]byte(sv(wd.Data(), "hookSecret")), []byte(parts[1])) != 1 {
+	secret := ""
+	if err == nil {
+		secret, err = readToken(wd.Data(), "hookSecret")
+	}
+	if err != nil || secret == "" || subtle.ConstantTimeCompare([]byte(secret), []byte(parts[1])) != 1 {
 		http.Error(w, "not found", 404)
 		return
 	}
@@ -226,7 +228,11 @@ func (s *server) crmPublicForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	wd, err := s.crmWS(parts[0]).Get(r.Context())
-	if err != nil || subtle.ConstantTimeCompare([]byte(sv(wd.Data(), "hookSecret")), []byte(parts[1])) != 1 {
+	secret := ""
+	if err == nil {
+		secret, err = readToken(wd.Data(), "hookSecret")
+	}
+	if err != nil || secret == "" || subtle.ConstantTimeCompare([]byte(secret), []byte(parts[1])) != 1 {
 		http.NotFound(w, r)
 		return
 	}
@@ -267,7 +273,11 @@ func (s *server) crmIntegrations(w http.ResponseWriter, r *http.Request) {
 	if base == "" {
 		base = "https://" + r.Host
 	}
-	secret := sv(c.ws, "hookSecret")
+	secret, err := readToken(c.ws, "hookSecret")
+	if err != nil {
+		http.Error(w, "Cannot read webhook", 500)
+		return
+	}
 	hook := base + "/api/crm/hook/" + c.wid + "/" + secret
 	if c.cid != "" {
 		hook += "?c=" + c.cid
@@ -294,7 +304,7 @@ func (s *server) crmIntegrations(w http.ResponseWriter, r *http.Request) {
 		"webhookUrl": hook, "formUrl": form,
 		"embed":   `<iframe src="` + form + `" style="width:100%;max-width:520px;height:560px;border:0" title="Contact form"></iframe>`,
 		"curl":    `curl -X POST "` + hook + `" -H "Content-Type: application/json" -d '{"name":"Jane Doe","email":"jane@example.com","phone":"+251911000000","message":"I want a quote"}'`,
-		"hookLog": s.hookLogOf(c.ctx, c.wid), "metaPages": pages, "metaOwner": sv(c.ws, "metaOwner"),
+		"hookLog": s.hookLogOf(c.ctx, c.wid, c.cid), "metaPages": pages, "metaOwner": sv(c.ws, "metaOwner"),
 		"metaWebhook": map[string]any{"url": base + "/api/crm/meta/webhook", "verifyToken": metaVerifyToken(), "appSecretSet": env("FACEBOOK_APP_SECRET") != ""},
 	})
 }
@@ -308,7 +318,10 @@ func (s *server) crmRotate(w http.ResponseWriter, r *http.Request) {
 		c.deny(w, "change lead sources")
 		return
 	}
-	s.crmWS(c.wid).Set(c.ctx, map[string]any{"hookSecret": randHex(12)}, firestoreMerge())
+	if err := s.saveHook(c.ctx, c.wid, "hookSecret", randHex(12)); err != nil {
+		http.Error(w, "Cannot save webhook", 500)
+		return
+	}
 	jsonOut(w, map[string]bool{"ok": true})
 }
 
@@ -423,15 +436,19 @@ type metaLead struct {
 	} `json:"field_data"`
 }
 
-func (s *server) crmPageToken(ctx context.Context, pageID string) (wid, tok string, err error) {
+func (s *server) crmPageToken(ctx context.Context, pageID string, company ...string) (wid, tok string, err error) {
 	d, e := s.db.Collection("crm_pages").Doc(pageID).Get(ctx)
 	if e != nil {
 		return "", "", e
 	}
 	x := d.Data()
+	if len(company) > 0 && sv(x, "cid") != company[0] {
+		return "", "", userErr("Page belongs to a different company")
+	}
 	wid = sv(x, "wid")
 	if sv(x, "kind") == "whatsapp" {
-		return wid, "wa:" + sv(x, "token"), nil
+		token, err := readToken(x, "token")
+		return wid, "wa:" + token, err
 	}
 	if sv(x, "kind") == "instagram" {
 		pageID = sv(x, "pageId")
@@ -481,7 +498,7 @@ func (s *server) crmMetaSync(w http.ResponseWriter, r *http.Request) {
 	added, seen := 0, 0
 	var warn []string
 	for _, p := range pages {
-		_, tok, err := s.crmPageToken(ctx, p.id)
+		_, tok, err := s.crmPageToken(ctx, p.id, p.cid)
 		if err != nil || tok == "" {
 			warn = append(warn, p.name+": could not get access to the Page")
 			continue
@@ -606,7 +623,7 @@ func (s *server) crmMetaEvents(body []byte) {
 			continue
 		}
 		company := sv(page.Data(), "cid")
-		s.hookLog(ctx, wid, ev.Object+" event", fmt.Sprintf("Received: %d change(s), %d message(s)", len(en.Changes), len(en.Messaging)))
+		s.hookLog(ctx, campaignOwner(wid, company), ev.Object+" event", fmt.Sprintf("Received: %d change(s), %d message(s)", len(en.Changes), len(en.Messaging)))
 		for _, ch := range en.Changes {
 			switch ch.Field {
 			case "leadgen":
@@ -685,6 +702,14 @@ func (s *server) crmAds(w http.ResponseWriter, r *http.Request) {
 		days, preset = 90, "last_90d"
 	}
 	owner := firstNonEmptyStr(sv(c.ws, "metaOwner"), c.uid)
+	if c.cid != "" {
+		info, ok := s.companyInfo(c.ctx, c.uid, c.cid)
+		if !ok {
+			c.deny(w, "view company ads")
+			return
+		}
+		owner = campaignOwner(info.Owner, c.cid)
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
 	defer cancel()
 	accts, tok, err := s.adsAccounts(ctx, owner)

@@ -18,6 +18,7 @@ var crmRoleInfo = []map[string]any{
 	{"key": "admin", "label": "Administrator", "desc": "Everything except changing the owner. Sees all records."},
 	{"key": "manager", "label": "Manager", "desc": "Full control of leads, deals, contacts and tasks for their department. Sees reports."},
 	{"key": "marketing", "label": "Marketing", "desc": "Imports and exports leads, manages lead sources, views reports. Cannot edit deals."},
+	{"key": "agent", "label": "Agent", "desc": "Works assigned leads, contacts and tasks. Can view deals."},
 	{"key": "sales", "label": "Sales", "desc": "Works their own leads, deals, contacts and tasks. No delete, no reports."},
 	{"key": "support", "label": "Support", "desc": "Edits contacts and companies and their tasks. Views leads and deals."},
 	{"key": "viewer", "label": "Viewer", "desc": "Read-only access to records and reports."},
@@ -73,7 +74,12 @@ func (s *server) crmCreateWorkspace(w http.ResponseWriter, r *http.Request) {
 	}
 	wid := randHex(8)
 	ref := s.crmWS(wid)
-	if _, err := ref.Set(c.ctx, map[string]any{"name": name, "ownerUid": c.uid, "currency": "USD", "hookSecret": randHex(12), "autoAssign": false, "createdAt": time.Now()}); err != nil {
+	workspace := map[string]any{"name": name, "ownerUid": c.uid, "currency": "USD", "hookSecret": randHex(12), "autoAssign": false, "createdAt": time.Now()}
+	if err := lockTokens(workspace, "hookSecret"); err != nil {
+		http.Error(w, "Cannot secure workspace", 500)
+		return
+	}
+	if _, err := ref.Set(c.ctx, workspace); err != nil {
 		http.Error(w, "db error", 500)
 		return
 	}
@@ -166,15 +172,20 @@ func (s *server) crmMemberSave(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "You cannot change your own role.", 403)
 			return
 		}
-		if _, ok := c.targetOK(w, uid, ifs(self, "", role)); !ok {
+		target, ok := c.targetOK(w, uid, ifs(self, "", role))
+		if !ok {
 			return
 		}
 		if self && (in["status"] == "disabled") {
 			http.Error(w, "You cannot turn off your own access.", 403)
 			return
 		}
-		if role != "" && !self {
-			ups = append(ups, firestore.Update{Path: "role", Value: role})
+		if role != "" && !self && role != sv(target, "role") {
+			if role == "agent" && c.cid != "" && !c.sharedBrand() {
+				http.Error(w, "Select a team company first.", 400)
+				return
+			}
+			ups = append(ups, firestore.Update{Path: "role", Value: role}, firestore.Update{Path: "agentCompany", Value: ifs(role == "agent", c.cid, "")})
 		}
 		if v, ok := in["dept"]; ok && c.can("team", 'e') {
 			if v != "" {
@@ -227,6 +238,11 @@ func (s *server) crmMemberRemove(w http.ResponseWriter, r *http.Request) {
 	jsonOut(w, map[string]bool{"ok": true})
 }
 
+func (c *crmReq) sharedBrand() bool {
+	_, err := c.s.crmWS(c.wid).Collection("brands").Doc(c.cid).Get(c.ctx)
+	return err == nil
+}
+
 func (s *server) crmInvite(w http.ResponseWriter, r *http.Request) {
 	c := s.crmNeed(w, r)
 	if c == nil {
@@ -271,7 +287,11 @@ func (s *server) crmInvite(w http.ResponseWriter, r *http.Request) {
 	if scope != "own" && scope != "dept" && scope != "all" {
 		scope = ""
 	}
-	s.db.Collection("crm_invites").Doc(email).Set(c.ctx, map[string]any{"wid": c.wid, "role": role, "dept": dept, "scope": scope, "invitedBy": c.uid, "createdAt": time.Now()})
+	if role == "agent" && c.cid != "" && !c.sharedBrand() {
+		http.Error(w, "Select a team company first.", 400)
+		return
+	}
+	s.db.Collection("crm_invites").Doc(email).Set(c.ctx, map[string]any{"wid": c.wid, "agentCompany": ifs(role == "agent", c.cid, ""), "role": role, "dept": dept, "scope": scope, "invitedBy": c.uid, "createdAt": time.Now()})
 	c.mailInvite(w, r, email, role, true)
 }
 

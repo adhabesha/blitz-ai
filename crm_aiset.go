@@ -13,14 +13,12 @@ func aiDocID(cid string) string {
 	return "ai_" + cid
 }
 
-// aiSettings returns the saved setup for a company, falling back to the workspace one.
+// aiSettings returns the saved setup for a company.
 // Each workspace has its own, so one customer's business details never reach another's.
 func (s *server) aiSettings(ctx context.Context, wid, cid string) (bool, string) {
-	for _, id := range []string{aiDocID(cid), "ai"} {
-		if d, err := s.crmWS(wid).Collection("settings").Doc(id).Get(ctx); err == nil {
-			x := d.Data()
-			return x["on"] == true, sv(x, "info")
-		}
+	if d, err := s.crmWS(wid).Collection("settings").Doc(aiDocID(cid)).Get(ctx); err == nil {
+		x := d.Data()
+		return x["on"] == true, sv(x, "info")
 	}
 	return false, ""
 }

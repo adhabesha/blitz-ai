@@ -3,9 +3,9 @@ package main
 // Company workspaces.
 //
 // A user can work in one of three modes (kept in their profile, so web and mobile agree):
-//   ficx    – the stand-alone analytics tools only
-//   hybrid  – analytics plus the CRM, everything shared (the original layout)
-//   company – everything scoped to one company: its social accounts, reports, posts, ads, chats,
+//   ficx    â€“ the stand-alone analytics tools only
+//   hybrid  â€“ analytics plus the CRM, everything shared (the original layout)
+//   company â€“ everything scoped to one company: its social accounts, reports, posts, ads, chats,
 //             automations, outbound and CRM records
 //
 // Nothing has to be set up twice. Accounts connected before any company exists are the "main" accounts, and a
@@ -21,7 +21,6 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"cloud.google.com/go/firestore"
@@ -35,23 +34,6 @@ type coInfo struct {
 	UseMain bool
 	Owner   string // whose accounts the company uses: the person who created it
 	Shared  bool   // created by a teammate in the same CRM workspace
-}
-
-type coEntry struct {
-	info coInfo
-	ok   bool
-	exp  time.Time
-}
-
-var coCache = struct {
-	sync.Mutex
-	m map[string]coEntry
-}{m: map[string]coEntry{}}
-
-func coForget(real, cid string) {
-	coCache.Lock()
-	delete(coCache.m, real+"/"+cid)
-	coCache.Unlock()
 }
 
 // Roles that may work inside a shared company (publish, ads, automations...).
@@ -75,17 +57,10 @@ func (s *server) workspaceRole(ctx context.Context, wid, uid string) string {
 }
 
 // companyInfo finds a company the person may use: one they created, or one shared through their CRM workspace
-// (marketing roles and above). Cached for a minute.
+// (marketing roles and above). Check membership on every request.
 func (s *server) companyInfo(ctx context.Context, real, cid string) (coInfo, bool) {
 	if !reCID.MatchString(cid) {
 		return coInfo{}, false
-	}
-	key := real + "/" + cid
-	coCache.Lock()
-	e, hit := coCache.m[key]
-	coCache.Unlock()
-	if hit && time.Now().Before(e.exp) {
-		return e.info, e.ok
 	}
 	var info coInfo
 	ok := false
@@ -103,9 +78,6 @@ func (s *server) companyInfo(ctx context.Context, real, cid string) (coInfo, boo
 			ok = true
 		}
 	}
-	coCache.Lock()
-	coCache.m[key] = coEntry{info, ok, time.Now().Add(time.Minute)}
-	coCache.Unlock()
 	return info, ok
 }
 
@@ -124,10 +96,26 @@ func (s *server) uid(r *http.Request) (string, error) {
 	if !ok {
 		return "", errors.New("unknown company")
 	}
-	if info.UseMain {
-		return info.Owner, nil
+	return campaignOwner(info.Owner, cid), nil
+}
+
+// Only provider credentials can be reused. Scheduled jobs also use this lookup.
+func (s *server) connectionOwner(ctx context.Context, uid string) string {
+	owner, cid, ok := strings.Cut(uid, "~")
+	if ok && reCID.MatchString(cid) {
+		if info, found := s.companyInfo(ctx, owner, cid); found && info.Owner == owner && info.UseMain {
+			return owner
+		}
 	}
-	return info.Owner + "~" + cid, nil
+	return uid
+}
+
+func (s *server) connectionUID(r *http.Request) (string, error) {
+	uid, err := s.uid(r)
+	if err != nil {
+		return "", err
+	}
+	return s.connectionOwner(r.Context(), uid), nil
 }
 
 var wsModes = map[string]bool{"ficx": true, "hybrid": true, "company": true}
@@ -154,17 +142,29 @@ func (s *server) workspaceGet(w http.ResponseWriter, r *http.Request) {
 		useMain, _ := x["useMain"].(bool)
 		out = append(out, map[string]any{"id": d.Ref.ID, "name": sv(x, "name"), "website": sv(x, "website"), "industry": sv(x, "industry"), "useMain": useMain, "createdAt": x["createdAt"]})
 	}
-	if wid := s.userWID(r.Context(), uid); wid != "" && coRoles[s.workspaceRole(r.Context(), wid, uid)] {
-		it2 := s.crmWS(wid).Collection("brands").Limit(100).Documents(r.Context())
-		defer it2.Stop()
-		for {
-			d, e := it2.Next()
-			if e != nil {
-				break
+	if wid := s.userWID(r.Context(), uid); wid != "" {
+		role := s.workspaceRole(r.Context(), wid, uid)
+		assigned := ""
+		if role == "agent" {
+			if m, err := s.crmWS(wid).Collection("members").Doc(uid).Get(r.Context()); err == nil {
+				assigned = sv(m.Data(), "agentCompany")
 			}
-			x := d.Data()
-			useMain, _ := x["useMain"].(bool)
-			out = append(out, map[string]any{"id": d.Ref.ID, "name": sv(x, "name"), "website": sv(x, "website"), "industry": sv(x, "industry"), "useMain": useMain, "createdAt": x["createdAt"], "shared": true})
+		}
+		if coRoles[role] || assigned != "" {
+			it2 := s.crmWS(wid).Collection("brands").Limit(100).Documents(r.Context())
+			defer it2.Stop()
+			for {
+				d, e := it2.Next()
+				if e != nil {
+					break
+				}
+				if role == "agent" && d.Ref.ID != assigned {
+					continue
+				}
+				x := d.Data()
+				useMain, _ := x["useMain"].(bool)
+				out = append(out, map[string]any{"id": d.Ref.ID, "name": sv(x, "name"), "website": sv(x, "website"), "industry": sv(x, "industry"), "useMain": useMain, "createdAt": x["createdAt"], "shared": true})
+			}
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return timeOf(out[i]["createdAt"]).Before(timeOf(out[j]["createdAt"])) })
@@ -203,7 +203,7 @@ func (s *server) coDoc(ctx context.Context, uid, cid string) (*firestore.Documen
 		r2 := s.crmWS(wid).Collection("brands").Doc(cid)
 		if d, e := r2.Get(ctx); e == nil {
 			role := s.workspaceRole(ctx, wid, uid)
-			if role == "owner" || role == "admin" || sv(d.Data(), "owner") == uid {
+			if role == "owner" || role == "admin" || (coRoles[role] && sv(d.Data(), "owner") == uid) {
 				return r2, d.Data(), true
 			}
 		}
@@ -248,7 +248,6 @@ func (s *server) workspaceCompanySave(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "db error", 500)
 			return
 		}
-		coForgetAll(in.ID)
 		jsonOut(w, map[string]string{"id": in.ID})
 		return
 	}
@@ -283,19 +282,6 @@ func (s *server) workspaceCompanySave(w http.ResponseWriter, r *http.Request) {
 	jsonOut(w, map[string]string{"id": id})
 }
 
-// coForgetAll drops every cached answer about a company (any teammate's).
-func coForgetAll(cid string) {
-	coCache.Lock()
-	for k := range coCache.m {
-		if strings.HasSuffix(k, "/"+cid) {
-			delete(coCache.m, k)
-		}
-	}
-	coCache.Unlock()
-}
-
-// workspaceCompanyDelete removes the company and the accounts connected only to it. Its CRM records are kept
-// (they still show under "All companies") so no sales data is lost by accident.
 func (s *server) workspaceCompanyDelete(w http.ResponseWriter, r *http.Request) {
 	uid, err := s.realUID(r)
 	if err != nil || r.Method != http.MethodPost {
@@ -329,6 +315,5 @@ func (s *server) workspaceCompanyDelete(w http.ResponseWriter, r *http.Request) 
 		it.Stop()
 	}
 	ref.Delete(ctx)
-	coForgetAll(in.ID)
 	jsonOut(w, map[string]bool{"ok": true})
 }

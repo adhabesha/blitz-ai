@@ -9,6 +9,7 @@ import (
 	"html/template"
 	"log"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -48,9 +49,22 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	db, err := app.Firestore(ctx)
+	var db *firestore.Client
+	if len(os.Args) == 2 && os.Args[1] == "check-tokens" && os.Getenv("RESTORE_DATABASE") != "" {
+		db, err = firestore.NewClientWithDatabase(ctx, env("FIREBASE_PROJECT_ID"), os.Getenv("RESTORE_DATABASE"), opt)
+	} else {
+		db, err = app.Firestore(ctx)
+	}
 	if err != nil {
 		log.Fatal(err)
+	}
+	if len(os.Args) == 2 && (os.Args[1] == "migrate-tokens" || os.Args[1] == "check-tokens") {
+		n, err := migrateTokens(ctx, db, os.Args[1] == "check-tokens")
+		if err != nil {
+			log.Fatal(err)
+		}
+		log.Printf("Checked %d integration documents", n)
+		return
 	}
 	model := env("GEMINI_MODEL")
 	if model == "" {
@@ -80,7 +94,7 @@ func main() {
 
 	mux := http.NewServeMux()
 	registerRunAdsGen(mux, s) // Run Ads General menu (added by the Run Ads General update)
-	registerRunAds(mux, s) // Run Ads menu (added by the Run Ads update)
+	registerRunAds(mux, s)    // Run Ads menu (added by the Run Ads update)
 	mux.Handle("/static/", http.FileServer(http.FS(assets)))
 	mux.HandleFunc("/favicon.ico", func(w http.ResponseWriter, r *http.Request) {
 		b, err := assets.ReadFile("static/favicon.ico")

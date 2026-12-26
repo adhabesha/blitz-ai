@@ -156,7 +156,7 @@ func (s *server) crmFlowSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ref := col.Doc(in.ID)
-	if _, err := ref.Get(c.ctx); err != nil {
+	if d, err := ref.Get(c.ctx); err != nil || !c.inCo(d.Data()) {
 		http.Error(w, "Not found", 404)
 		return
 	}
@@ -181,7 +181,7 @@ func (s *server) crmFlowDelete(w http.ResponseWriter, r *http.Request) {
 	if !readBody(w, r, &in, 4<<10) {
 		return
 	}
-	if !c.can("integrations", 'd') || in["id"] == "" {
+	if !c.can("integrations", 'd') || !c.ownsRecord("flows", in["id"]) {
 		c.deny(w, "delete automations")
 		return
 	}
@@ -372,7 +372,7 @@ func (s *server) crmFlow(ctx context.Context, e flowEvent) {
 	var hit map[string]any
 	pick := func(trig string, needText bool) map[string]any {
 		for _, f := range flows {
-			if f["active"] != true || sv(f, "trigger") != trig {
+			if sv(f, "cid") != e.company || f["active"] != true || sv(f, "trigger") != trig {
 				continue
 			}
 			if ch := sv(f, "channel"); ch != "all" && !(ch == "both" && chn != "whatsapp") && ch != chn {
@@ -510,7 +510,7 @@ func (s *server) flowAnswer(ctx context.Context, e flowEvent, cv map[string]any,
 		}
 	}
 	fd, err := s.crmWS(e.wid).Collection("flows").Doc(sv(cv, "flowId")).Get(ctx)
-	if err != nil {
+	if err != nil || sv(fd.Data(), "cid") != e.company {
 		delete(cv, "awaiting")
 		return
 	}
@@ -577,7 +577,7 @@ func (s *server) crmChatSend(w http.ResponseWriter, r *http.Request) {
 		c.deny(w, "reply to this conversation")
 		return
 	}
-	wid, tok, err := s.crmPageToken(c.ctx, sv(cv, "pageId"))
+	wid, tok, err := s.crmPageToken(c.ctx, sv(cv, "pageId"), sv(cv, "cid"))
 	if err != nil || wid != c.wid || tok == "" {
 		http.Error(w, "Could not reach the connected page. Reconnect it under Lead sources.", 502)
 		return
