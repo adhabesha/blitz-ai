@@ -57,8 +57,8 @@ try {
   await context.setOffline(true);
   await page.reload({waitUntil:"domcontentloaded"});
   await page.getByText("You're offline").waitFor({timeout:4000});
-  const files = await page.evaluate(async () => (await (await caches.open("ficx-offline-v2")).keys()).map(r=>new URL(r.url).pathname));
-  assert.deepEqual(files.sort(),["/static/ficx-symbol.svg","/static/fonts/inter.woff2","/static/offline.html"]);
+  const files = await page.evaluate(async () => (await (await caches.open("ficx-offline-v3")).keys()).map(r=>new URL(r.url).pathname));
+  assert.deepEqual(files.sort(),["/static/ficx-symbol.svg","/static/ficx-tab-72fc8858.png","/static/fonts/inter.woff2","/static/offline.html"]);
   disconnected = false;
   await context.setOffline(false);
   await Promise.all([page.waitForEvent("domcontentloaded"),page.getByText("Try again").click()]);

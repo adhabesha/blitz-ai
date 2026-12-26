@@ -1,6 +1,6 @@
-const cacheName = "ficx-offline-v2";
+const cacheName = "ficx-offline-v3";
 const fallback = "/static/offline.html";
-const publicFiles = [fallback, "/static/ficx-symbol.svg", "/static/fonts/inter.woff2"];
+const publicFiles = [fallback, "/static/ficx-symbol.svg","/static/ficx-tab-72fc8858.png", "/static/fonts/inter.woff2"];
 
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(publicFiles)));

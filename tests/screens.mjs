@@ -40,6 +40,7 @@ try{
     });
     const check=async name=>{
       await page.evaluate(()=>document.fonts.ready);
+      assert.deepEqual(await page.locator('link[rel~="icon"]').evaluateAll(nodes=>nodes.map(n=>n.getAttribute("href"))),["/static/ficx-tab-72fc8858.png"]);
       const logo=page.locator(".fx-brand:visible").first();
       if(await logo.count()){
         const img=logo.locator("img:visible");
