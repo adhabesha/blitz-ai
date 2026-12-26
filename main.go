@@ -103,6 +103,10 @@ func main() {
 	mux := http.NewServeMux()
 	registerRunAdsGen(mux, s) // Run Ads General menu (added by the Run Ads General update)
 	registerRunAds(mux, s)    // Run Ads menu (added by the Run Ads update)
+	mux.HandleFunc("/sw.js", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
+		http.ServeFileFS(w, r, assets, "static/sw.js")
+	})
 	mux.Handle("/static/", http.FileServer(http.FS(assets)))
 	mux.HandleFunc("/favicon.ico", func(w http.ResponseWriter, r *http.Request) {
 		b, err := assets.ReadFile("static/favicon.ico")

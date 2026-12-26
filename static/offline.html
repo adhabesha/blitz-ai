@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Offline · ficx</title>
+<style>
+@font-face{font-family:Inter;src:url(/static/fonts/inter.woff2)}
+body{margin:0;display:grid;place-items:center;min-height:100dvh;font:16px/1.5 Inter,sans-serif;background:radial-gradient(ellipse at top left,#34d39936,transparent 60%),radial-gradient(ellipse at bottom right,#70c7ff42,transparent 55%),#f2f5f7;color:#16181d}
+main{text-align:center;margin:16px;padding:32px;border-radius:24px;background:white;box-shadow:0 8px 32px #0f172a1a;border:1px solid #ffffffbf}
+h1{font-size:24px;margin:16px 0 8px}p{margin:0 0 24px}
+button{height:44px;padding:0 24px;border:none;border-radius:99px;background:#047857;color:white;font:inherit;cursor:pointer}
+@media(prefers-color-scheme:dark){body{background-color:#0f1115;color:#f4f5f7}main{background:#181b21;border-color:#ffffff1a}button{background:#34d399;color:#0f1115}}
+@supports (backdrop-filter:blur(20px)) or (-webkit-backdrop-filter:blur(20px)){
+@media not all and (prefers-reduced-transparency:reduce){main{background:#ffffff9e;-webkit-backdrop-filter:blur(20px) saturate(160%);backdrop-filter:blur(20px) saturate(160%)}
+@media(prefers-color-scheme:dark){main{background:#181b2199}}}}
+</style>
+<main>
+<img src="/static/ficx-symbol.svg" width="44" height="44" alt="ficx">
+<h1>You're offline</h1>
+<p>Reconnect to open your workspace.</p>
+<button onclick="location.reload()">Try again</button>
+</main>
+</html>
