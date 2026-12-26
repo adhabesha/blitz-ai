@@ -166,7 +166,8 @@ func TestWhatsAppQualification(t *testing.T) {
 		return id
 	}
 	e.leadID = lead(e.company)
-	if e.leadID != lead(e.company) || e.leadID == lead("bbbbbbbb") {
+	otherLead := lead("bbbbbbbb")
+	if e.leadID != lead(e.company) || e.leadID == otherLead {
 		t.Fatal("phone deduplication failed")
 	}
 	client := http.DefaultClient
@@ -211,5 +212,60 @@ func TestWhatsAppQualification(t *testing.T) {
 	doc, err = ws.Collection("convos").Doc(conversationID(e, "whatsapp")).Get(ctx)
 	if err != nil || sv(doc.Data(), "status") != "human" {
 		t.Fatal("handoff failed", err)
+	}
+
+	// The same sender contacts a second company while the first is on handoff.
+	t.Setenv("STATE_SECRET", randHex(32))
+	e.company, e.pageID = "bbbbbbbb", randHex(10)
+	page := map[string]any{"wid": e.wid, "ownerUid": e.owner, "kind": "whatsapp", "cid": e.company, "token": "fixture"}
+	if err := lockTokens(page, "token"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Collection("crm_pages").Doc(e.pageID).Set(ctx, page); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ws.Collection("settings").Doc(aiDocID(e.company)).Set(ctx, map[string]any{"on": true, "info": "Arabic studio"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Collection("users").Doc(e.owner).Collection("companies").Doc(e.company).Set(ctx, map[string]any{"name": "الاستوديو"}); err != nil {
+		t.Fatal(err)
+	}
+	http.DefaultClient = &http.Client{Transport: waTestTransport(func(req *http.Request) (*http.Response, error) {
+		payload, _ := io.ReadAll(req.Body)
+		var body string
+		switch req.URL.Host {
+		case "generativelanguage.googleapis.com":
+			calls++
+			if !strings.Contains(string(payload), "أريد عرضا") || strings.Contains(string(payload), "Which size?") {
+				t.Fatal("wrong company context")
+			}
+			body = `{"candidates":[{"content":{"parts":[{"text":"{\"reply\":\"ما الحجم؟\",\"fields\":{},\"intent\":\"demo\",\"handoff\":false}"}]}}]}`
+		case "graph.facebook.com":
+			sends++
+			if !strings.HasSuffix(req.URL.Path, "/"+e.pageID+"/messages") || !strings.Contains(string(payload), "أنا مساعد الاستوديو بالذكاء الاصطناعي. ما الحجم؟") {
+				t.Fatal("wrong Arabic introduction or sending number")
+			}
+			body = `{"messages":[{"id":"sent"}]}`
+		default:
+			t.Fatal("unexpected request")
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})}
+	deliver := func(id, text string) {
+		s.crmMetaEvents([]byte(fmt.Sprintf(`{"object":"whatsapp_business_account","entry":[{"changes":[{"field":"messages","value":{"metadata":{"phone_number_id":%q},"messages":[{"from":%q,"id":%q,"timestamp":"%d","type":"text","text":{"body":%q}}]}}]}]}`, e.pageID, e.sender, id, time.Now().Unix(), text)))
+	}
+	deliver("a", "أريد عرضا")
+	deliver("b", "أريد موظف")
+	deliver("a", "أريد عرضا")
+	deliver("c", "مرحبا")
+	deliver("d", "STOP")
+	deliver("e", "اختبار")
+	doc, err = ws.Collection("convos").Doc(conversationID(e, "whatsapp")).Get(ctx)
+	if err != nil || sv(doc.Data(), "leadId") != otherLead || sv(doc.Data(), "status") != "human" || sv(doc.Data(), "lastMid") != "c" {
+		t.Fatal("Arabic routing, handoff or STOP failed", err)
+	}
+	msgs, _ := doc.Data()["msgs"].([]any)
+	if calls != 2 || sends != 2 || len(msgs) != 4 {
+		t.Fatalf("got %d calls, %d sends, %d Arabic thread messages", calls, sends, len(msgs))
 	}
 }
