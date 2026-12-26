@@ -65,8 +65,10 @@ body.bz :is(.fx-popup,.ws-box,.ma-sheet,.crm-box){border-radius:28px}
 .bz .fx-primary,.bz .fx-nav.on{background:var(--accent);color:var(--on);font-weight:600}
 .bz .fx-primary:hover,.bz .fx-nav.on:hover{background:var(--accent);color:var(--on);box-shadow:0 4px 16px #05966940}
 .fx-row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
-.bz .fx-brand{display:inline-flex;align-items:center;gap:4px;color:var(--ink);text-decoration:none;font-size:32px;letter-spacing:-.06em;font-weight:750;line-height:1}
-.fx-brand img{width:32px}
+.bz .fx-brand{display:inline-flex;align-items:center;text-decoration:none}
+.fx-brand img{height:32px;width:auto}
+.fx-brand img:last-child,html[data-theme=dark] .fx-brand img:first-child{display:none}
+html[data-theme=dark] .fx-brand img:last-child{display:block}
 .fx-popup{margin:auto;padding:24px;max-width:min(440px,100%);width:100%;font-size:14px}
 .fx-popup::backdrop,.bz .ws-ov{background:rgba(7,15,26,.38)}
 .fx-popup>.fx-row{margin-bottom:16px}
@@ -122,8 +124,7 @@ body.bz :is(.fx-popup,.ws-box,.ma-sheet,.crm-box){border-radius:28px}
   .bx-main{margin:0;padding:16px}
   .ma .ma-scr .ma-top{border-radius:0 0 24px 24px;padding:calc(8px + env(safe-area-inset-top)) 16px 8px;gap:4px;z-index:2;box-shadow:inset 0 1px var(--highlight)}
   .ma .ma-title{font-size:24px}
-  .ma .fx-brand{font-size:24px}
-  .ma .fx-brand img{width:24px}
+  .ma .fx-brand img{height:24px}
   .ma .fx-company{margin-right:auto;background:none;border:none;gap:4px;padding:0 8px;flex:0 1 auto}
   .ma .fx-company svg:first-child{display:none}
   .ma .fx-icon{background:var(--surface)}

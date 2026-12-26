@@ -1,4 +1,4 @@
-const cacheName = "ficx-offline-v1";
+const cacheName = "ficx-offline-v2";
 const fallback = "/static/offline.html";
 const publicFiles = [fallback, "/static/ficx-symbol.svg", "/static/fonts/inter.woff2"];
 

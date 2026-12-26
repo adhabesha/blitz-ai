@@ -74,7 +74,7 @@ summary{font-weight:600;cursor:pointer}
  .hero-in,.split,.two,.fbottom,.demo-in,.gres{grid-template-columns:minmax(0,1fr)}
  .hero-in{padding:0}.hero-art,.plan,.fg,.demo-card,.gres,.proof .wrap{padding:16px}
  .links{display:none}.pic img{max-height:280px}.split .pic{order:-1}
- .nav-in .fx-brand{font-size:24px}.nav-in .fx-brand img{width:24px}
+ .nav-in .fx-brand img{height:24px}
  .nav-in{gap:4px;width:calc(100% - 24px)}.btn{padding:8px 16px}
  .ring{width:144px;margin:auto}
  .sticky.show{display:flex;justify-content:center;position:fixed;inset:auto 16px calc(12px + env(safe-area-inset-bottom));z-index:4}
