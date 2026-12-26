@@ -10,6 +10,7 @@ const leads=["new","qualified","converted"].map((status,i)=>({status,id:String(i
 const data={
   "/api/workspace":{mode:"company",companies:[{id:"one",name:"Demo Studio"}]},
   "/api/crm/me":{state:"ok",workspace:{name:"Demo Studio"},me:{uid:"one",role:"owner"},leadStatus:leads.map(x=>x.status),perms:{leads:"vec",contacts:"v",companies:"v",tasks:"vc",deals:"v",team:"v"}},
+  "/api/crm/outbound/settings":{finder:true,hunter:true,apollo:true,web:true},
   "/api/crm/team":{members:[{uid:"one",name:"Alex Morgan"}]},
   "/api/crm/chats":{chats:[{id:"one",name:"Jordan",channel:"instagram",msgs:[{t:"Can we book a demo?",d:"in"}]}]},
   "/api/admin/config":{items:[{group:"Analytics",source:"none",label:"Account",help:"Example"}],redirects:{}},
@@ -86,6 +87,19 @@ try{
     if(!mobile){
       await page.locator("#nav .tx").filter({hasText:"Leads"}).click();
       await page.locator('[data-k="prospects"]').click();
+      const source=page.getByLabel("Data source");
+      assert.deepEqual(await source.locator("option").evaluateAll(list=>list.map(o=>o.value)),["auto","ai","site","web","hunter","apollo"]);
+      await source.selectOption("site");
+      await page.getByPlaceholder("example.com",{exact:true}).first().waitFor();
+      assert.equal(await page.getByLabel(/Job titles/).isVisible(),false);
+      await source.selectOption("ai");
+      const search=page.waitForRequest(r=>r.url().endsWith("/prospect/search"));
+      await page.getByRole("button",{name:"Search",exact:true}).click();
+      assert.equal((await search).postDataJSON().mode,"ai");
+      await source.selectOption("hunter");
+      await page.getByLabel(/Full name/).waitFor();
+      await source.selectOption("apollo");
+      await page.getByLabel(/Job titles/).waitFor();
       await page.getByRole("button",{name:"Look up an email"}).click();
       await page.getByLabel(/Full name/).waitFor();
       await check("prospects");

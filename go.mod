@@ -3,6 +3,8 @@ module blitz
 go 1.26.0
 
 require (
+	github.com/temoto/robotstxt v1.1.2
+	golang.org/x/net v0.61.0
 	cloud.google.com/go/firestore v1.29.0
 	firebase.google.com/go/v4 v4.22.0
 	google.golang.org/api v0.309.0
@@ -50,7 +52,6 @@ require (
 	go.opentelemetry.io/otel/sdk/metric v1.45.0 // indirect
 	go.opentelemetry.io/otel/trace v1.45.0 // indirect
 	golang.org/x/crypto v0.58.0 // indirect
-	golang.org/x/net v0.61.0 // indirect
 	golang.org/x/oauth2 v0.37.0 // indirect
 	golang.org/x/sync v0.24.0 // indirect
 	golang.org/x/sys v0.49.0 // indirect

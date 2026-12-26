@@ -41,7 +41,7 @@ Capture -> Reply (<1 min) -> Qualify -> Score -> Meeting/visit/demo -> Follow-up
 ## 6. Modules
 - Inbox + agent; memory = last 8 messages + lead fields; daily report.
 - Dashboard: leads, qualified, appointments, sales, revenue, conversion, ROI, monthly growth, date and offering filters, AI insights.
-- Lead generation: authorized sources only. No scraping or cold WhatsApp. Outreach drafts need approval.
+- Lead generation: authorized sources only. Prospector may check public company pages for published work contacts, respecting crawl rules. No other scraping or cold WhatsApp. Outreach drafts need approval.
 - Marketing team: researcher, strategist, copywriter, designer brief, video brief, ads strategist, analyst; one shared runner, on demand; shared calendar; approval before publishing or spending. Reuse publishing, Run Ads, Post Booster.
 
 ## 7. UI

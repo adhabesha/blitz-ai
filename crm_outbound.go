@@ -18,6 +18,8 @@ import (
 
 	"cloud.google.com/go/firestore"
 	"google.golang.org/api/iterator"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // LeadForge-style outbound: B2B prospect search, enrichment, staging ("All leads") and AI cold email drafts.
@@ -32,7 +34,7 @@ func hid(parts ...string) string {
 var reEmailFind = regexp.MustCompile(`[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9\-]+(?:\.[a-zA-Z0-9\-]+)*\.[a-zA-Z]{2,}`)
 
 type prospect struct {
-	Name, Title, Company, Domain, Email, EmailStatus, Phone, LinkedIn, Location, Industry, Size, Source string
+	Name, Title, Company, Domain, Email, EmailStatus, Phone, LinkedIn, Location, Industry, Size, Source, EmailSource, PhoneSource string
 }
 
 func (p prospect) id() string {
@@ -45,7 +47,7 @@ func (p prospect) id() string {
 func (p prospect) doc(by string) map[string]any {
 	return map[string]any{"name": clip(p.Name, 120), "title": clip(p.Title, 120), "company": clip(p.Company, 120), "domain": clip(p.Domain, 120),
 		"email": strings.ToLower(clip(p.Email, 160)), "emailStatus": p.EmailStatus, "phone": clip(p.Phone, 40), "linkedin": clip(p.LinkedIn, 200),
-		"location": clip(p.Location, 120), "industry": clip(p.Industry, 120), "size": clip(p.Size, 40), "source": p.Source,
+		"location": clip(p.Location, 120), "industry": clip(p.Industry, 120), "size": clip(p.Size, 40), "source": p.Source, "emailSource": p.EmailSource, "phoneSource": p.PhoneSource,
 		"promoted": false, "createdAt": time.Now(), "createdBy": by}
 }
 
@@ -134,6 +136,7 @@ func (s *server) crmObSettings(w http.ResponseWriter, r *http.Request) {
 		"offer": o.Offer, "fromName": o.FromName, "company": o.Company, "address": o.Address, "replyTo": o.ReplyTo, "tz": o.Tz,
 		"inboundUrl": baseURL(r) + "/api/crm/inbound/" + c.wid + "/" + secret + ifs(c.cid != "", "?c="+c.cid, ""),
 		"mailReady":  mailConfigured(), "smtp": smtpReady(), "baseUrl": env("BASE_URL") != "",
+		"finder": len(finderProviders()) > 0, "web": env("GEMINI_API_KEY") != "",
 		"apollo": env("APOLLO_API_KEY") != "", "hunter": env("HUNTER_API_KEY") != "", "ai": aiReady(),
 	})
 }
@@ -180,6 +183,7 @@ type prospectQ struct {
 	Keywords string   `json:"keywords"`
 	Count    int      `json:"count"`
 	Mode     string   `json:"mode"`
+	Person   string   `json:"person,omitempty"`
 }
 
 func apolloRange(sz string) []string {
@@ -324,7 +328,7 @@ func (s *server) crmProspectSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	q.Titles = tl
 	q.Industry, q.Location, q.Keywords, q.Size = clip(q.Industry, 100), clip(q.Location, 100), clip(q.Keywords, 150), clip(q.Size, 30)
-	if q.Industry == "" && q.Keywords == "" && len(q.Titles) == 0 {
+	if q.Mode != "site" && q.Industry == "" && q.Keywords == "" && len(q.Titles) == 0 {
 		http.Error(w, "Describe who you are looking for: an industry, keywords or job titles.", 400)
 		return
 	}
@@ -344,19 +348,45 @@ func (s *server) crmProspectSearch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if q.Mode != "" && q.Mode != "auto" && q.Mode != "apollo" {
-		http.Error(w, "Only authorized Apollo search is supported.", 400)
+	mode := q.Mode
+	if mode == "" || mode == "auto" {
+		mode = ifs(len(finderProviders()) > 0, "ai", "site")
+	}
+	if mode != "site" && mode != "ai" && mode != "web" && mode != "apollo" {
+		http.Error(w, "Choose an available search source.", 400)
 		return
 	}
-	if env("APOLLO_API_KEY") == "" {
+	if mode == "apollo" && env("APOLLO_API_KEY") == "" {
 		http.Error(w, "Connect Apollo to search for prospects.", 400)
 		return
 	}
-	mode := "apollo"
 	notes := []string{}
 	ctx, cancel := context.WithTimeout(c.ctx, 110*time.Second)
 	defer cancel()
-	rows, err := s.apolloSearch(ctx, q)
+	var rows []prospect
+	var err error
+	if mode == "apollo" {
+		rows, err = s.apolloSearch(ctx, q)
+	} else {
+		if mode == "site" {
+			d := cleanDomain(q.Keywords)
+			if !finderDomain.MatchString(d) || len(d) > 120 {
+				http.Error(w, "Enter a company website.", 400)
+				return
+			}
+			rows = []prospect{{Name: clip(q.Person, 120), Company: d, Domain: d, Source: "public_website"}}
+		} else {
+			rows, err = s.findCompanies(ctx, q, mode)
+			notes = append(notes, "Review AI suggestions before moving them to Leads.")
+		}
+		if err == nil {
+			enrichPublic(ctx, rows)
+			if mode == "site" && rows[0].Email == "" && rows[0].Phone == "" {
+				rows = nil
+				notes = append(notes, "No published business contact found on accessible pages.")
+			}
+		}
+	}
 	if err != nil {
 		http.Error(w, err.Error(), 502)
 		return
@@ -371,15 +401,26 @@ func (s *server) crmProspectSearch(w http.ResponseWriter, r *http.Request) {
 		} else {
 			noMail++
 			p.EmailStatus = "no email found"
+
+		}
+		if mode != "apollo" && p.Name == "" {
+			p.Name = p.Company
 		}
 		ref := col.Doc(campaignOwner(p.id(), c.cid))
 		if _, e := ref.Create(c.ctx, c.tag(p.doc(c.uid))); e != nil {
+			if status.Code(e) != codes.AlreadyExists {
+				http.Error(w, "Could not save all prospects. Refresh the list before retrying.", 500)
+				return
+			}
 			dup++
 		} else {
 			added++
 		}
 	}
-	if noMail > 0 {
+	if mode != "apollo" && len(rows) > 0 {
+		notes = append(notes, fmt.Sprintf("%d published emails found.", len(rows)-noMail))
+	}
+	if noMail > 0 && mode == "apollo" {
 		notes = append(notes, fmt.Sprintf("%d people have no email yet. Use Hunter with a name and company domain to look them up.", noMail))
 	}
 	jsonOut(w, map[string]any{"added": added, "duplicates": dup, "found": len(rows), "mode": mode, "notes": notes})
@@ -514,7 +555,7 @@ func (s *server) crmProspectPromote(w http.ResponseWriter, r *http.Request) {
 		f := map[string]any{"name": firstNonEmptyStr(sv(x, "name"), sv(x, "email")), "company": sv(x, "company"), "email": sv(x, "email"), "phone": sv(x, "phone"),
 			"title": sv(x, "title"), "source": "outbound", "ownerUid": owner, "tags": []string{"outbound"}, "country": "", "city": sv(x, "location")}
 		notes := []string{}
-		for _, k := range [][2]string{{"source", "Prospect source"}, {"domain", "Website"}, {"linkedin", "LinkedIn"}, {"industry", "Industry"}, {"size", "Size"}, {"emailStatus", "Email status"}} {
+		for _, k := range [][2]string{{"source", "Prospect source"}, {"domain", "Website"}, {"linkedin", "LinkedIn"}, {"industry", "Industry"}, {"size", "Size"}, {"emailStatus", "Email status"}, {"emailSource", "Email source"}, {"phoneSource", "Phone source"}} {
 			if v := sv(x, k[0]); v != "" {
 				notes = append(notes, k[1]+": "+v)
 			}

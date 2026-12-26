@@ -32,15 +32,24 @@ async function prospector(){
   const s=await settings(true);
   setHead("Prospector","Find companies and decision makers, then move the good ones to My Leads");
   const v=V();v.innerHTML="";
-  const sc=card();sc.appendChild(T("Find prospects","Choose a role, location or industry."));
-  const f=formEl([{k:"titles",label:"Job titles (comma separated)",type:"text",wide:1},{k:"industry",label:"Industry"},{k:"location",label:"Location (city or country)"},{k:"size",label:"Company size",type:"select",opts:SIZES},{k:"keywords",label:"Keywords"},{k:"count",label:"How many (max 15)",type:"number"},
-    {k:"mode",label:"Data source",type:"select",opts:[["apollo","Apollo database"+(s.apollo?"":" (add key)")]]}],{titles:"CEO, Founder, Marketing Director",count:10,mode:"apollo"});
-  const go=h("button","bz-btn","Search");go.onclick=()=>busy(go,async()=>{const o=f.get();o.titles=o.titles.split(",").map(x=>x.trim()).filter(Boolean);
+  const picker=card(),sc=card(),lc=card();
+  const sources=formEl([{k:"mode",label:"Data source",wide:1,type:"select",opts:[
+    ["auto","Automatic"],["ai","AI finder (free tier)"+(s.finder?"":" (add key)")],
+    ["site","Public website (free, no key)"],["web","AI web search"+(s.web?"":" (add Gemini key)")],
+    ["hunter","Hunter email finder"+(s.hunter?"":" (add key)")],["apollo","Apollo database"+(s.apollo?"":" (add key)")]
+  ]}],{mode:"auto"});
+  const source=sources.inputs.mode,hint=h("p","bz-mut");
+  add(picker,sources,hint);v.append(picker);
+  sc.appendChild(T("Find prospects"));
+  const f=formEl([{k:"titles",label:"Job titles (comma separated)",type:"text",wide:1},{k:"industry",label:"Industry"},{k:"location",label:"Location (city or country)"},{k:"size",label:"Company size",type:"select",opts:SIZES},{k:"keywords",label:"Keywords"},{k:"count",label:"How many (max 15)",type:"number"}],{titles:"CEO, Founder, Marketing Director",count:10});
+  const website=formEl([{k:"keywords",label:"Company website",wide:1},{k:"person",label:"Contact name (optional)"}],{});
+  website.inputs.keywords.placeholder="example.com";
+  let active;
+  const go=h("button","bz-btn","Search");go.onclick=()=>busy(go,async()=>{const o=active==="site"?website.get():f.get();o.mode=active;if(active==="web"&&!confirm("Google Search may use billable quota. Continue?"))return;o.titles=(o.titles||"").split(",").map(x=>x.trim()).filter(Boolean);
     try{const r=await api("POST","/api/crm/prospect/search",o);const m=r.added+" new prospects added ("+r.duplicates+" already had)."+(r.notes||[]).map(n=>" "+n).join("");msg(sc,m);draw()}catch(x){msg(sc,x.message,1)}});
-  add(sc,f,go);
-  sc.appendChild(h("p","bz-mut",s.apollo||s.hunter?"Keys connected: "+[s.apollo&&"Apollo",s.hunter&&"Hunter"].filter(Boolean).join(", ")+".":"Connect Apollo for searches or Hunter for email lookup. Use only data you have permission to access."));
+  add(sc,f,website,go);
   v.appendChild(sc);
-  const lc=card();lc.appendChild(T("Find one person's email","Enter a name and company website."));
+  lc.appendChild(T("Find one person's email","Enter a name and company website."));
   const lf=formEl([{k:"name",label:"Full name",req:1},{k:"domain",label:"Company website",req:1},{k:"title",label:"Job title"}],{});
   const lo=h("div");const l1=h("button","bz-btn ghost","Find email"),l2=h("button","bz-btn","Find and save");
   const doL=(b,save)=>()=>busy(b,async()=>{lo.innerHTML="";try{const o=f2();o.save=save;const r=await api("POST","/api/crm/prospect/lookup",o);
@@ -48,15 +57,31 @@ async function prospector(){
     lo.appendChild(t);if(r.note)lo.appendChild(h("p","bz-mut",r.note));if(r.saved){lo.appendChild(h("p",null,"Saved to your prospects."));draw()}}catch(x){msg(lo,x.message,1)}});
   const f2=()=>lf.get();l1.onclick=doL(l1,false);l2.onclick=doL(l2,true);const lr=h("div","crm-row");add(lr,l1,l2);add(lc,lf,lr,lo);
   const modes=h("div","bx-tabs");
+  const automatic=s.finder?"ai":"site";
+  const hints={
+    ai:"Suggest companies with a free-tier AI provider, then check their public websites. Review names and roles before use. Provider quotas apply.",
+    site:"Check a company website for published business emails and phone numbers. No API key needed.",
+    web:"Search with Gemini and check public company pages. Google Search may use billable quota.",
+    apollo:"Search the Apollo database using your connected account and credits.",
+    hunter:"Look up a work email by name and website using Hunter credits."
+  };
+  let last="auto";
+  source.onchange=()=>{
+    active=source.value==="auto"?automatic:source.value;
+    const lookup=active==="hunter",site=active==="site";
+    if(!lookup)last=source.value;
+    const ready=site||(active==="ai"?s.finder:s[active]);
+    hint.textContent=(source.value==="auto"?"Using "+({ai:"Free AI finder",apollo:"Apollo",site:"Public website"})[active]+". ":"")+hints[active]+(ready?"":" Add the key in Admin to continue.");
+    sc.hidden=lookup;lc.hidden=!lookup;f.hidden=site;website.hidden=!site;
+    go.disabled=l1.disabled=l2.disabled=!ready;
+    for(const b of modes.children)b.classList.toggle("on",b===(lookup?modes.lastChild:modes.firstChild));
+  };
   for(const [title,panel] of [["Find prospects",sc],["Look up an email",lc]]){
     const tab=h("button",null,title);
-    tab.onclick=()=>{
-      for(const b of modes.children)b.classList.toggle("on",b===tab);
-      sc.hidden=panel!==sc;lc.hidden=panel!==lc;
-    };
+    tab.onclick=()=>{source.value=panel===lc?"hunter":last;source.onchange()};
     modes.append(tab);
   }
-  sc.before(modes);v.appendChild(lc);modes.firstChild.click();
+  picker.before(modes);v.appendChild(lc);modes.firstChild.click();
   const tc=card();tc.appendChild(T("All prospects","Review these people before moving them to Leads."));const hold=h("div");tc.appendChild(hold);v.appendChild(tc);
   let items=[],onlyMail=false;const sel=new Set();
   async function draw(){try{items=A((await api("GET","/api/crm/prospects")).items)}catch(x){hold.innerHTML="";msg(hold,x.message,1);return}paint()}
@@ -70,11 +95,15 @@ async function prospector(){
     const w=h("div","crm-wrap"),t=h("table","crm-t"),hd=h("tr");const all=mk("input",{type:"checkbox"});all.onchange=()=>{rows.forEach(r=>all.checked?sel.add(r.id):sel.delete(r.id));paint()};
     const th0=h("th");th0.appendChild(all);hd.appendChild(th0);for(const c of["Person","Company","Email","Phone","Source",""])hd.appendChild(h("th",null,c));t.appendChild(hd);
     for(const p of rows){const tr=h("tr","row");const c0=h("td"),k=mk("input",{type:"checkbox",checked:sel.has(p.id)});k.onchange=()=>{k.checked?sel.add(p.id):sel.delete(p.id)};c0.appendChild(k);tr.appendChild(c0);
-      const pp=h("td");pp.append(p.name||"",h("br"));pp.appendChild(h("small","bz-mut",p.title||""));if(p.linkedin){const a=h("a","ln"," in");a.href=p.linkedin;a.target="_blank";a.rel="noopener";pp.appendChild(a)}
+      const pp=h("td");pp.append(p.name||p.company||"",h("br"));pp.appendChild(h("small","bz-mut",p.title||""));if(p.linkedin){const a=h("a","ln"," in");a.href=p.linkedin;a.target="_blank";a.rel="noopener";pp.appendChild(a)}
       const em=h("td");em.append(p.email||"",h("br"));if(p.emailStatus)em.appendChild(stp(p.emailStatus));
       const cm=h("td");cm.append(p.company||"",h("br"));cm.appendChild(h("small","bz-mut",[p.industry,p.location].filter(Boolean).join(" · ")));
+      for(const [url,title] of [[p.emailSource,"Email source"],[p.phoneSource,"Phone source"]]){
+        if(!url?.startsWith("https://"))continue;
+        const link=h("a","ln",title);link.href=url;link.target="_blank";link.rel="noopener noreferrer";cm.append(h("br"),link);
+      }
       const ac=h("td");ac.style.whiteSpace="nowrap";
-      if(!p.email&&p.domain&&can("leads","e")){const fb=h("button","bz-mini","Find email");fb.onclick=()=>busy(fb,async()=>{try{const r=await api("POST","/api/crm/prospect/find",{id:p.id});if(!r.found)alert("Hunter returned no email.");draw()}catch(x){alert(x.message)}});ac.appendChild(fb)}
+      if(s.hunter&&!p.email&&p.domain&&p.name&&p.name!==p.company&&can("leads","e")){const fb=h("button","bz-mini","Find with Hunter");fb.onclick=()=>busy(fb,async()=>{try{const r=await api("POST","/api/crm/prospect/find",{id:p.id});if(!r.found)alert("Hunter returned no email.");draw()}catch(x){alert(x.message)}});ac.appendChild(fb)}
       if(can("leads","e")){const eb=h("button","bz-mini","Edit");eb.onclick=()=>editP(p);ac.append(" ",eb)}
       add(tr,pp,cm,em,(()=>{const t=h("td");if(p.phone){const a=h("a","ln",p.phone);a.href="tel:"+p.phone.replace(/[^+\d]/g,"");t.appendChild(a)}return t})(),h("td",null,label(p.source)),ac);t.appendChild(tr)}
     w.appendChild(t);hold.appendChild(w)}
