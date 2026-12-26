@@ -7,6 +7,8 @@ export function chatChannel(chat) {
 
 // Keep failed replies visible even when the conversation scrolls to the bottom.
 export function chatNotice(chat, container) {
+  if (chat.rating) container.appendChild(h("div", null, [chat.rating+" · "+chat.score+"/100", chat.intent].filter(Boolean).join(" · ")));
+  if (chat.channel==="whatsapp") container.appendChild(h("small",null,"After 24 hours, use /template name en_US with an approved template without variables. The customer must opt in with START. STOP opts out. Type /block or /unblock to manage this contact."));
   const box = h("div", "crm-chat-notice");
   box.setAttribute("role", "alert");
   container.appendChild(box);

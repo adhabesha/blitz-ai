@@ -199,7 +199,7 @@ export function linksPanel({state,save,render,trackedLink,card,chooser,inp,field
     }));
     else add(g,field("Landing page",inp("url","https://…")));
     add(g,field("Source",inp("source","meta","text",t)),field("Medium",inp("medium","paid-social","text",t)),field("Creative",inp("content","video-a","text",t)));
-    if(t.destination==="website")add(c,$("p","rg-mut","Ask your developer to forward utm_source, utm_medium, utm_campaign and utm_content with the form fields to your Lead sources webhook."));
+    if(t.destination==="website")add(c,$("p","rg-mut","Ask your developer to forward utm_source, utm_medium, utm_campaign, utm_content and offering_id with the form fields to your Lead sources webhook."));
   }
   const result=$("div");
   const show=()=>{const url=trackedLink();result.replaceChildren();

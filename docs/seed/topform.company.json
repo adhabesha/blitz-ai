@@ -1,0 +1,91 @@
+{
+ "company": {
+  "name": "Topform Technologies",
+  "website": "https://topformtechnologies.com/",
+  "country": "UAE",
+  "timezone": "Asia/Dubai",
+  "languages": [
+   "en",
+   "ar"
+  ],
+  "branches": [
+   "Dubai",
+   "Sharjah",
+   "Abu Dhabi"
+  ]
+ },
+ "offerings": [
+  {
+   "name": "Topsoft Business Management",
+   "type": "product",
+   "url": "https://topsoftonline.com/",
+   "active": true
+  },
+  {
+   "name": "TopTimePro HR, Payroll and Attendance",
+   "type": "product",
+   "url": "https://toptimepro.com/",
+   "active": true
+  },
+  {
+   "name": "CCTV and Security Systems",
+   "type": "service",
+   "url": "https://topformtechnologies.com/cctv-security-systems-installation-in-dubai.php",
+   "active": true
+  },
+  {
+   "name": "Door Access and Time Attendance",
+   "type": "service",
+   "url": "https://topformtechnologies.com/door-access-and-tna-system-installation-in-dubai.php",
+   "active": true
+  },
+  {
+   "name": "PABX and Telephone Systems",
+   "type": "service",
+   "url": "https://topformtechnologies.com/telephone-pabx-system-installation-services-in-dubai.php",
+   "active": true
+  },
+  {
+   "name": "Website Design and Development",
+   "type": "service",
+   "url": "https://topformtechnologies.com/web-designing-services-in-dubai.php",
+   "active": true
+  },
+  {
+   "name": "Custom Software Development",
+   "type": "service",
+   "url": "https://topformtechnologies.com/custom-software-developement-services-in-dubai.php",
+   "active": true
+  },
+  {
+   "name": "Mobile App Development",
+   "type": "service",
+   "url": "https://topformtechnologies.com/mobile-application-development-services-in-uae.php",
+   "active": true
+  },
+  {
+   "name": "Home and Office IT Solutions",
+   "type": "service",
+   "url": "https://topformtechnologies.com/home-and-office-it-sollutions-provider-in-dubai.php",
+   "active": true
+  },
+  {
+   "name": "Hardware and Software Sales",
+   "type": "service",
+   "url": "https://topformtechnologies.com/hardware-software-sales-in-dubai.php",
+   "active": true
+  },
+  {
+   "name": "ERP and Inventory Applications",
+   "type": "service",
+   "url": "https://topformtechnologies.com/erp-and-inventory-application.php",
+   "active": true
+  },
+  {
+   "name": "Door-to-Door Mobile and Laptop Repair",
+   "type": "service",
+   "url": "https://topformtechnologies.com/door-to-door-mobile-phone-repair-services-in-dubai-and-uae.php",
+   "active": true
+  }
+ ]
+}

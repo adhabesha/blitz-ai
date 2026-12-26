@@ -204,6 +204,7 @@ func rgTake(uid string, max int) bool {
 }
 
 func rgGemini(ctx context.Context, prompt string, search bool) (string, []rgSource, error) {
+	prompt += selected(ctx).Prompt
 	gc := map[string]any{"temperature": 0.7}
 	req := map[string]any{"contents": []any{map[string]any{"parts": []any{map[string]string{"text": prompt}}}}}
 	if search {

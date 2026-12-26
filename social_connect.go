@@ -203,19 +203,30 @@ func exchangeCode(ctx context.Context, p *provCfg, code string) (*provToken, err
 }
 
 func (s *server) saveTok(ctx context.Context, uid, prov string, t *provToken) error {
-	_, err := s.db.Collection("users").Doc(uid).Collection("private").Doc("social_"+prov).Set(ctx, map[string]any{"access": t.Access, "refresh": t.Refresh, "userId": t.UserID, "exp": t.Exp, "updatedAt": time.Now()})
+	data := map[string]any{"access": t.Access, "refresh": t.Refresh, "userId": t.UserID, "exp": t.Exp, "updatedAt": time.Now()}
+	if err := lockTokens(data, "access", "refresh"); err != nil {
+		return err
+	}
+	_, err := s.db.Collection("users").Doc(uid).Collection("private").Doc("social_"+prov).Set(ctx, data)
 	return err
 }
 
 func (s *server) validToken(ctx context.Context, uid string, p *provCfg) (*provToken, error) {
+	uid = s.connectionOwner(ctx, uid)
 	doc, err := s.db.Collection("users").Doc(uid).Collection("private").Doc("social_" + p.ID).Get(ctx)
 	if err != nil {
 		return nil, userErr("Connect " + p.Name + " first")
 	}
 	d := doc.Data()
 	t := &provToken{}
-	t.Access, _ = d["access"].(string)
-	t.Refresh, _ = d["refresh"].(string)
+	t.Access, err = readToken(d, "access")
+	if err != nil {
+		return nil, err
+	}
+	t.Refresh, err = readToken(d, "refresh")
+	if err != nil {
+		return nil, err
+	}
 	t.UserID, _ = d["userId"].(string)
 	switch v := d["exp"].(type) {
 	case int64:
@@ -263,7 +274,7 @@ func (s *server) validToken(ctx context.Context, uid string, p *provCfg) (*provT
 // ---- HTTP handlers ----
 
 func (s *server) socialStatus(w http.ResponseWriter, r *http.Request) {
-	uid, err := s.uid(r)
+	uid, err := s.connectionUID(r)
 	if err != nil {
 		http.Error(w, "unauthorized", 401)
 		return
@@ -280,7 +291,7 @@ func (s *server) socialStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) socialStart(w http.ResponseWriter, r *http.Request) {
-	uid, err := s.uid(r)
+	uid, err := s.connectionUID(r)
 	if err != nil {
 		http.Error(w, "unauthorized", 401)
 		return
@@ -302,7 +313,7 @@ func (s *server) socialStart(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) socialDisconnect(w http.ResponseWriter, r *http.Request) {
-	uid, err := s.uid(r)
+	uid, err := s.connectionUID(r)
 	if err != nil {
 		http.Error(w, "unauthorized", 401)
 		return
@@ -341,13 +352,13 @@ func (s *server) socialCallback(id string) http.HandlerFunc {
 			return
 		}
 		v, ok := s.checkState(q.Get("state"))
-		parts := strings.SplitN(v, "~", 2)
+		owner, matched := strings.CutSuffix(v, "~"+id)
 		code := strings.TrimSuffix(q.Get("code"), "#_")
 		if p == nil {
 			fail("unknown platform")
 			return
 		}
-		if !ok || len(parts) != 2 || parts[1] != id {
+		if !ok || !matched || owner == "" {
 			fail("the sign-in link expired or was altered (it lasts 15 minutes). Click Connect again")
 			return
 		}
@@ -357,7 +368,7 @@ func (s *server) socialCallback(id string) http.HandlerFunc {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()
-		t, err := exchangeCode(context.WithValue(ctx, uidKey{}, parts[0]), p, code)
+		t, err := exchangeCode(context.WithValue(ctx, uidKey{}, owner), p, code)
 		if err != nil {
 			// Only show the platform's own answer; network errors can contain request URLs with secrets.
 			why := "could not reach " + p.Name + " to finish the login"
@@ -367,7 +378,7 @@ func (s *server) socialCallback(id string) http.HandlerFunc {
 			fail(why)
 			return
 		}
-		if err := s.saveTok(ctx, parts[0], id, t); err != nil {
+		if err := s.saveTok(ctx, owner, id, t); err != nil {
 			log.Println("social save:", err)
 			fail("login worked but saving the connection failed")
 			return

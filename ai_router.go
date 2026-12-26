@@ -115,6 +115,7 @@ func aiPauseFor(id string, d time.Duration) {
 
 // aiText sends one text prompt through the provider chain and returns JSON text.
 func (s *server) aiText(ctx context.Context, prompt string) (string, error) {
+	prompt += selected(ctx).Prompt
 	order := aiOrder()
 	if len(order) == 0 {
 		return "", errors.New("AI is not set up (add a Gemini key, or Groq, Cerebras, OpenRouter, Mistral, Claude, Grok or OpenAI)")
@@ -196,6 +197,9 @@ func openaiCall(ctx context.Context, p aiProv, prompt string) (string, error) {
 	req := map[string]any{
 		"model":    p.model(),
 		"messages": []any{map[string]string{"role": "user", "content": prompt + "\n\nReply with valid JSON only, no commentary."}},
+	}
+	if p.ModelEnv == "CRM_AI_MODEL" {
+		req["max_tokens"] = 1024
 	}
 	if p.JSONMode {
 		req["response_format"] = map[string]string{"type": "json_object"}

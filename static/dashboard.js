@@ -1,3 +1,5 @@
+import {tabs,button,popup,workspaceControl} from "./navigation.js";
+import {switchMode,offeringControl} from "./workspace.js";
 import{initializeApp}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import{getAuth,onAuthStateChanged,signOut}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import{$,h,add,icon,setAuth,api,copyBox}from"./ui.js";
@@ -7,7 +9,7 @@ import{mountRunAds,analyzeButton,campaignsControls}from"./runads.js";
 import{mountAdCreative}from"./adcreative.js";
 import{renderMarketing}from"./mreport.js";
 import{publishBtn,noApply}from"./apply.js";
-import{initWorkspace,clearPicked}from"./workspace.js";
+import{initWorkspace,clearPicked,selectedOfferings}from"./workspace.js";
 
 const auth=getAuth(initializeApp(window.FB));setAuth(auth);
 const STEPS={seo:["Collecting data…","Comparing and clustering…","Writing recommendations…"],website:["Fetching your page…","Checking SEO tags…","Testing robots, sitemap and AI crawlers…","Running Google speed test (can take 30s)…","Asking AI what it recommends…","Writing your report…"],youtube:["Finding the channel…","Reading your latest videos…","Calculating KPIs…","Building projections and plan…"],google:["Reading your Google data…","Forecasting trends…","Writing your report…"],social:["Calculating engagement…","Comparing with benchmarks…","Building your projection…"],app:["Looking up your app…","Checking store listing…","Scoring reputation…"]};
@@ -27,13 +29,25 @@ const tabOf=k=>k==="social_connected"?"socialc":(k==="keywords"||k==="competitor
 
 // theme
 const setTheme=t=>{document.documentElement.dataset.theme=t;try{localStorage.setItem("bz-theme",t)}catch(e){}document.querySelectorAll(".bz-theme button").forEach(b=>b.classList.toggle("on",b.dataset.t===t));if(current)show(current,false)};
-document.querySelectorAll(".bz-theme button").forEach(b=>b.onclick=()=>setTheme(b.dataset.t));
+document.querySelectorAll(".bz-theme button").forEach(b=>{
+  b.replaceChildren(icon(({slate:"panel",dark:"moon",light:"sun"})[b.dataset.t],20));
+  b.onclick=()=>setTheme(b.dataset.t);
+});
 setTheme(document.documentElement.dataset.theme||"light");
 document.querySelectorAll(".bz-nav").forEach(b=>b.prepend(icon(b.dataset.icon,18)));
 
+const finder=$("tool-search");
+finder.oninput=()=>{
+  const term=finder.value.trim().toLowerCase();
+  document.querySelectorAll(".bz-side [data-kind]").forEach(b=>b.hidden=!b.textContent.toLowerCase().includes(term));
+};
 function setKind(k){
   if(k==="google")k="socialc";
   kind=k;
+  if(!document.documentElement.classList.contains("embed"))window.scrollTo(0,0);
+  const selected=[...document.querySelectorAll(".bz-side [data-kind]")].find(b=>b.dataset.kind===k);
+  if(selected)$("tool-title").textContent=selected.textContent;
+  finder.value="";finder.oninput();
   document.querySelectorAll(".bz-nav").forEach(x=>x.classList.toggle("on",x.dataset.kind===k));
   document.querySelectorAll("#formbox>.form").forEach(f=>f.hidden=f.id!=="f-"+k);
   $("formbox").classList.toggle("is-campaign",k==="runadsgen");
@@ -57,7 +71,7 @@ function setKind(k){
   if(k==="socialc")loadSocial().catch(e=>{$("msg").textContent=e.message});
 }
 document.querySelectorAll(".bz-nav").forEach(b=>b.onclick=()=>setKind(b.dataset.kind));
-document.addEventListener("bz-goto",e=>{setKind(e.detail.kind);window.scrollTo({top:0,behavior:"smooth"})});
+document.addEventListener("bz-goto",e=>{setKind(e.detail.kind);window.scrollTo({top:0,behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"instant":"smooth"})});
 $("a-store").onchange=()=>{const a=$("a-store").value==="android";$("a-manual").hidden=!a;$("a-ios").hidden=a};
 const num=i=>parseFloat($(i).value)||0;
 
@@ -136,7 +150,7 @@ function busy(on){
 function show(r,scroll){
   let t=tabOf(r.kind);if(t==="google")t="socialc";session[t]=r;
   if(t!==kind){setKind(t)}else{current=r;renderReport($("result"),r,hist)}
-  if(scroll)$("result").scrollIntoView({behavior:"smooth"});
+  if(scroll)$("result").scrollIntoView({behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"instant":"smooth"});
 }
 $("run").onclick=async()=>{
   const b=collect();if(!b)return;
@@ -177,7 +191,7 @@ function renderOpt(res){
       n.appendChild(publishBtn("Use in Publish",()=>({title:t.ta.value,caption:(d.ta.value+((hs.ta.value||"").trim()?"\n\n"+hs.ta.value.trim():"")).trim(),topic:$("o-topic").value})));
     }else noApply(n,"ficx can't post to this platform or edit this item yet. Copy the text above.");
     box.appendChild(n)}
-  box.scrollIntoView({behavior:"smooth"});
+  box.scrollIntoView({behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"instant":"smooth"});
 }
 // YouTube rejects the whole upload (400) for text it doesn't accept, so trim to its rules first.
 const ytClean=s=>String(s||"").replace(/[<>]/g,"");
@@ -299,8 +313,24 @@ onAuthStateChanged(auth,async u=>{
   if(!u){location.href="/app";return}
   const embedded=/[?&]embed=1/.test(location.search);let WS=null;
   try{WS=await initWorkspace("dashboard",{embed:embedded});if(!WS)return}catch(e){console.error(e)}
-  if(WS&&!embedded&&WS.mode==="ficx"){const l=document.querySelector('a[href="/crm"]');if(l)l.hidden=true}
-  if(WS&&WS.active){const a=WS.active,fill=(id,v)=>{const e=$(id);if(e&&!e.value&&v)e.value=v};fill("w-url",a.website);fill("seo-own",a.website);fill("mr-company",a.name)}
+  if(!embedded&&WS){
+    const phone=matchMedia("(max-width:760px)");
+    const top=add(h("header","ma-top fx-analytics"),workspaceControl(WS,"All companies"));
+    if(WS.active)offeringControl(top,WS.active);
+    document.body.prepend(top);
+    const layout=()=>{
+      if(phone.matches){
+        analyticsPhone(WS);
+      }else{
+        document.querySelector(".ma-tabs")?.remove();
+        document.querySelector(".fx-popup:has(.bz-side)")?.close();
+      }
+    };
+    phone.onchange=layout;layout();
+  }
+  const home=document.querySelector('a[href="/crm"]');
+  if(home&&WS&&!embedded){home.hidden=WS.mode==="ficx";home.title=WS.active?.name||"Home and CRM"}
+  if(WS&&WS.active){const a=WS.active,fill=(id,v)=>{const e=$(id);if(e&&!e.value&&v)e.value=v};const items=selectedOfferings(a),site=items.find(o=>o.url)?.url||a.website;fill("w-url",site);fill("seo-own",site);fill("seo-seed",items.map(o=>o.keywords||o.name).join(", "));fill("mr-company",a.name)}
   $("name").textContent=(u.displayName||"").split(" ")[0];
   campaignReady=true;
   if(kind ==="runadsgen"||(!embedded&&sessionStorage.getItem("ficx.campaignReturn"))){
@@ -345,9 +375,29 @@ document.querySelectorAll(".bz-nav").forEach(b=>b.addEventListener("click",()=>{
 // embedded inside the CRM: switch tools on request, follow the theme, report height
 if(document.documentElement.classList.contains("embed")){
   const go=k=>{const b=document.querySelector('.bz-nav[data-kind="'+k+'"]');if(b)b.click()};
-  const q=new URLSearchParams(location.search).get("kind");if(q)go(q);
+  const q=new URLSearchParams(location.search).get("kind");if(q==="postbooster")window.addEventListener("load",()=>go(q),{once:true});else if(q)go(q);
   window.addEventListener("message",e=>{if(e.origin===location.origin&&e.data&&e.data.bzKind)go(e.data.bzKind)});
   window.addEventListener("storage",e=>{if(e.key==="bz-theme"&&e.newValue)setTheme(e.newValue)});
   const post=()=>parent.postMessage({bzH:document.documentElement.scrollHeight},location.origin);
   new ResizeObserver(post).observe(document.body);post();
+}
+
+function analyticsPhone(ws){
+  const bar=h("nav","ma-tabs"),side=document.querySelector(".bz-side");
+  document.body.append(bar);
+  tabs(bar,ws.mode==="ficx"?"home":"",key=>{
+    if(key==="create"){document.querySelector('[data-kind="publish"]').click();return}
+    if(key==="menu"){
+      const dlg=popup("Analytics tools",side);
+      const restore=()=>document.querySelector(".bz-shell").prepend(side);
+      dlg.addEventListener("close",restore);
+      side.onclick=e=>{if(e.target.closest(".bz-nav")){restore();dlg.close()}};
+      return;
+    }
+    if(key==="home"&&ws.mode==="ficx"){document.querySelector('[data-kind="website"]').click();return}
+    const url="/crm?section="+(key==="crm"?"leads":key);
+    if(ws.mode!=="ficx"){location.href=url;return}
+    popup("Open CRM",add(h("div","fx-choices"),h("p",null,"Inbox and Leads are available in Hybrid mode. Switching changes your workspace view across devices."),
+      button("arrow","Switch to Hybrid",()=>switchMode(ws,"hybrid",url),"fx-button fx-primary")));
+  });
 }

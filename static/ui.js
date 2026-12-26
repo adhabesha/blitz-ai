@@ -2,6 +2,24 @@ export const $=i=>document.getElementById(i);
 export const h=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 export const add=(p,...k)=>{for(const x of k)if(x)p.appendChild(x);return p};
 const ICONS={
+ home:'<path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/>',
+ inbox:'<path d="M3 13 6 4h12l3 9v7H3zM3 13h5l2 3h4l2-3h5"/>',
+ plus:'<path d="M5 12h14M12 5v14"/>',
+ more:'<path stroke-width="4" d="M5 12h.01M12 12h.01M19 12h.01"/>',
+ sparkle:'<path d="M10 4q1 8 8 9-7 1-8 9-1-8-8-9 7-1 8-9Zm9-2v6m-3-3h6"/>',
+ pen:'<path d="M4 16 17 3a2.8 2.8 0 0 1 4 4L8 20l-5 1zM14 6l4 4"/>',
+ ads:'<path d="M3 10h5l12-5v14L8 14H3zM8 10v4l2 7H6l-2-7"/>',
+ settings:'<circle cx="12" cy="12" r="3"/><path d="M10 3h4l1 2 2 1h2l2 4-2 2 2 2-2 4h-2l-2 1-1 2h-4l-1-2-2-1H5l-2-4 2-2-2-2 2-4h2l2-1z"/>',
+ down:'<path d="m6 9 6 6 6-6"/>',
+ arrow:'<path d="M4 12h16m-6-6 6 6-6 6"/>',
+ panel:'<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/>',
+ sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/>',
+ moon:'<path d="M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z"/>',
+ refresh:'<path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/>',
+ usercheck:'<circle cx="9" cy="7" r="4"/><path d="M2 21v-2q0-5 7-5t7 5v2m0-11 2 2 4-4"/>',
+ bag:'<rect x="4" y="7" width="16" height="14" rx="3"/><path d="M9 10V6a3 3 0 0 1 6 0v4"/>',
+ exit:'<path d="M10 4H4v16h6m-1-8h12m-5-5 5 5-5 5"/>',
+ building:'<path d="M4 21V4l11-2v19M15 8h5v13M2 21h20M8 7h3m-3 4h3m-3 4h3"/>',
  globe:'<circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>',
  play:'<polygon points="5 3 19 12 5 21 5 3"/>',
  link:'<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
@@ -28,12 +46,29 @@ share:'<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="1
 };
 export function icon(n,size=18){const s=document.createElementNS("http://www.w3.org/2000/svg","svg");for(const[k,v]of Object.entries({viewBox:"0 0 24 24",width:size,height:size,fill:"none",stroke:"currentColor","stroke-width":2,"stroke-linecap":"round","stroke-linejoin":"round"}))s.setAttribute(k,v);s.innerHTML=ICONS[n]||"";return s}
 let authRef;export const setAuth=a=>{authRef=a};
+export function offeringIDs(company=localStorage.getItem("ficx.co")){
+  try{return company ? sessionStorage.getItem("ficx.offerings."+company)||"" : ""}catch{return ""}
+}
 export async function api(m,path,b,signal){
   if(!authRef.currentUser&&authRef.authStateReady)await authRef.authStateReady();
   if(!authRef.currentUser)throw new Error("Please sign in again.");
   const tok=await authRef.currentUser.getIdToken();
   const hd={Authorization:"Bearer "+tok,"Content-Type":"application/json"};
-  try{const co=localStorage.getItem("ficx.co");if(co)hd["X-Company"]=co}catch(e){}
+  try{const co=localStorage.getItem("ficx.co");if(co){hd["X-Company"]=co;const ids=offeringIDs(co);if(ids&&path!=="/api/workspace"&&path!=="/api/crm/ai")hd["X-Offerings"]=ids}}catch(e){}
+  const approvals={
+    "/api/crm/sequence/save":b?.active&&"Approve these emails for automatic sending to enrolled leads?",
+    "/api/crm/sequence/enroll":"Approve this sequence for "+b?.leadIds?.length+" selected leads?",
+    "/api/crm/sequence/test":"Send this test email?",
+    "/api/crm/inbox/reply":"Approve and send this email reply?",
+    "/api/publish/scheduled/now":"Approve publishing this scheduled post now?",
+    "/api/social/post/apply":"Approve these changes to the live post?",
+    "/api/ads/action":b?.type!=="pause"&&"Approve this ad change and its spending?",
+    "/api/ads/optimize":!b?.dry&&"Approve applying these changes to the ad account?"
+  };
+  if(approvals[path]){
+    if(!confirm(approvals[path]))throw new Error("Cancelled before approval.");
+    hd["X-Approved"]=path;
+  }
   const r=await fetch(path,{method:m,headers:hd,body:b?JSON.stringify(b):undefined,signal});
   if(!r.ok){
     if(r.status===401&&!location.pathname.startsWith("/pending")){try{const a=await fetch("/api/approval",{headers:{Authorization:"Bearer "+tok},signal});if(a.ok&&!(await a.json()).approved){(window.top||window).location.href="/pending";return new Promise(()=>{})}}catch(e){}}

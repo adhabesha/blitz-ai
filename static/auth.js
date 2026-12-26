@@ -1,3 +1,4 @@
+import {icon} from "./ui.js";
 import{initializeApp}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import{getAuth,onAuthStateChanged,createUserWithEmailAndPassword,signInWithEmailAndPassword,updateProfile,sendPasswordResetEmail,sendEmailVerification,GoogleAuthProvider,signInWithPopup}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 const $=i=>document.getElementById(i);
@@ -10,7 +11,7 @@ function setMode(m){
   mode=m;$("t-in").classList.toggle("on",m==="in");$("t-up").classList.toggle("on",m==="up");
   $("f-name").hidden=m==="in";$("a-go").textContent=m==="in"?"Sign in":"Create account";
   $("a-title").textContent=m==="in"?"Welcome back":"Create your account";
-  $("a-sub").textContent=m==="in"?"Sign in to measure and grow your website, channel and social accounts.":"Free to start. Takes less than a minute.";
+  $("a-sub").textContent=m==="in"?"Sign in to your workspace.":"Free to start. Takes less than a minute.";
   $("i-pass").autocomplete=m==="in"?"current-password":"new-password";msg("");
 }
 function msg(t,ok){const e=$("a-msg");e.textContent=t;e.className="auth-msg"+(ok?" ok":"")}
@@ -45,7 +46,7 @@ async function call(path,method,body){
   if(!r.ok)throw new Error(await r.text());return r.json();
 }
 const TABS={website:"website",youtube:"youtube",instagram:"socialc",tiktok:"socialc",facebook:"socialc",app:"app"};
-const GOALS=[["website","\u{1F310} My website"],["youtube","\u25B6\uFE0F YouTube channel"],["instagram","\u{1F4F8} Instagram"],["tiktok","\u{1F3B5} TikTok"],["facebook","\u{1F465} Facebook page"],["app","\u{1F4F1} Mobile app"]];
+const GOALS=[["website","My website"],["youtube","YouTube channel"],["instagram","Instagram"],["tiktok","TikTok"],["facebook","Facebook page"],["app","Mobile app"]];
 const ROLES=["Creator","Business owner","Marketer / agency","Developer"];
 function go(goals){const t=goals&&goals.length?TABS[goals[0]]:"";location.href="/crm"}
 
@@ -53,18 +54,19 @@ function startOnboarding(me,user){
   ob={step:0,goals:[],role:""};$("card-auth").hidden=true;$("card-ob").hidden=false;
   const name=(user.displayName||"").split(" ")[0]||"there";
   const steps=[
-    ()=>`<div class="ob-emoji">\u26A1</div><h1>Hi ${esc(name)}, welcome to ficx</h1><p>Your growth dashboard for websites, YouTube and social media.</p>
-      <div class="ob-item"><div>\u{1F4CA}</div><div><b>Measure</b><span>Real KPIs, charts and forecasts from your data.</span></div></div>
-      <div class="ob-item"><div>\u{1F6E0}\uFE0F</div><div><b>Fix</b><span>Every problem comes with ready-to-copy text, code or steps.</span></div></div>
-      <div class="ob-item"><div>\u{1F4C5}</div><div><b>Plan</b><span>A 30-day plan and content calendar you can tick off.</span></div></div>`,
+    ()=>`<h1>Hi ${esc(name)}, welcome to ficx</h1><p>Your growth dashboard for websites, YouTube and social media.</p>
+      <div class="ob-item"><div><b>Measure</b><span>Real KPIs, charts and forecasts from your data.</span></div></div>
+      <div class="ob-item"><div><b>Fix</b><span>Every problem comes with ready-to-copy text, code or steps.</span></div></div>
+      <div class="ob-item"><div><b>Plan</b><span>A 30-day plan and content calendar you can tick off.</span></div></div>`,
     ()=>`<h1>What do you want to grow?</h1><p>Pick all that apply. We'll open the right tool first.</p><div class="chips" id="goals"></div>
       <p style="margin-top:14px">I am a...</p><div class="chips" id="roles"></div>`,
-    ()=>`<div class="ob-emoji">\u{1F517}</div><h1>Connect your accounts</h1><p>In the dashboard you can connect Google (Search Console, Analytics, YouTube) and Instagram, Facebook or TikTok so ficx reads your real numbers.</p>
-      <div class="ob-item"><div>\u{1F512}</div><div><b>You stay in control</b><span>You approve access on the platform's own screen and can disconnect any time.</span></div></div>
-      <div class="ob-item"><div>\u2705</div><div><b>Or just paste a link</b><span>A website address or YouTube channel link works with no connection at all.</span></div></div>`
+    ()=>`<h1>Connect your accounts</h1><p>In the dashboard you can connect Google (Search Console, Analytics, YouTube) and Instagram, Facebook or TikTok so ficx reads your real numbers.</p>
+      <div class="ob-item"><div><b>You stay in control</b><span>You approve access on the platform's own screen and can disconnect any time.</span></div></div>
+      <div class="ob-item"><div><b>Or just paste a link</b><span>A website address or YouTube channel link works with no connection at all.</span></div></div>`
   ];
   const draw=()=>{
     $("ob-body").innerHTML=steps[ob.step]();
+    document.querySelectorAll(".ob-item").forEach((item,i)=>item.prepend(icon((ob.step?["check","link"]:["bars","settings","cal"])[i],24)));
     $("ob-dots").innerHTML=steps.map((_,i)=>'<i class="'+(i===ob.step?"on":"")+'"></i>').join("");
     $("ob-back").style.visibility=ob.step?"visible":"hidden";$("ob-next").textContent=ob.step===steps.length-1?"Open my dashboard":"Next";
     if(ob.step===1){

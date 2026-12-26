@@ -1,12 +1,11 @@
-<!doctype html><html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="/static/favicon.svg" type="image/svg+xml"><link rel="icon" href="/static/favicon-32.png" sizes="32x32" type="image/png"><link rel="shortcut icon" href="/favicon.ico"><link rel="apple-touch-icon" href="/static/apple-touch-icon.png"><link rel="manifest" href="/static/manifest.json"><meta name="theme-color" content="#0e1834"><title>Waiting for approval – ficx</title>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<!doctype html><html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel="icon" href="/static/favicon.svg" type="image/svg+xml"><link rel="icon" href="/static/favicon-32.png" sizes="32x32" type="image/png"><link rel="shortcut icon" href="/favicon.ico"><link rel="apple-touch-icon" href="/static/apple-touch-icon.png"><script defer src="/static/pwa.js"></script><link rel="manifest" href="/static/manifest.json"><meta name="theme-color" content="#0F1115"><title>Waiting for approval – ficx</title>
+
 <link rel="stylesheet" href="/static/app.css">
 <script>window.FB={apiKey:{{.APIKey}},authDomain:{{.AuthDomain}},projectId:{{.ProjectID}}};</script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem("bz-theme")||"dark"}catch(e){}</script>
-</head><body class="bz"><div style="max-width:520px;margin:12vh auto;padding:0 16px">
-<div class="bz-card" style="text-align:center"><div class="bz-logo" style="justify-content:center"><img class="fx-lg fx-on-dark" src="/static/ficx-logo-on-dark.svg" alt="ficx"><img class="fx-lg fx-on-light" src="/static/ficx-logo-on-light.svg" alt="ficx"></div>
+<link rel="stylesheet" href="/static/glass.css"><link rel="stylesheet" href="/static/screens.css"></head><body class="bz"><main class="waiting"><div class="bz-card"><a class="fx-brand" href="/"><img src="/static/ficx-symbol.svg" alt="">ficx</a>
 <h2 style="margin:10px 0">Your account is waiting for approval</h2>
-<p class="bz-mut">Thanks for signing up<span id="who"></span>. <b>Your demo request has been added to our schedule.</b> Check your email: you will get a message to choose a demo time that suits you. Every new account is approved by the administrator before it can be used. This page checks automatically and takes you in as soon as you're approved.</p>
+<p class="bz-mut">Thanks for signing up<span id="pending-name"></span>. <b>Your demo request has been added to our schedule.</b> Check your email: you will get a message to choose a demo time that suits you. Every new account is approved by the administrator before it can be used. This page checks automatically and takes you in as soon as you're approved.</p>
 <p class="bz-mut" id="st">Checking…</p>
-<p id="bk" hidden><a class="bz-btn" id="bka" href="#" target="_blank" rel="noopener" style="display:inline-block;text-decoration:none">Pick your demo time now</a></p><button class="bz-btn ghost" id="out">Sign out</button></div></div>
+<p id="bk" hidden><a class="bz-btn" id="bka" href="#" target="_blank" rel="noopener" style="display:inline-block;text-decoration:none">Pick your demo time now</a></p><button class="bz-btn ghost" id="out">Sign out</button></div></main>
 <script type="module" src="/static/pending.js"></script></body></html>

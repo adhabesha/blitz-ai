@@ -1,22 +1,16 @@
-// ficx phone app. On screens up to 760 px the CRM is replaced by a native-style app (not the desktop layout squeezed):
-// bottom tabs (Home, Chats, CRM, Tasks, Menu) + a floating create button, card lists, full-screen record pages with
-// call/WhatsApp/email actions and a stage picker, full-screen chat, bottom sheets, pull-to-refresh, offline banner.
-// Patterns taken from the mobile apps of HubSpot (list tabs, tap-the-stage, quick-action icons, activity timeline),
-// Zoho (header + action buttons + Overview/Details/Related tabs), Bitrix24 (bottom menu, timeline, call from CRM),
-// Pipedrive (offline banner, agenda) and the TeamGram rebuild (floating create button, one-tap lists).
+import {overview} from "./overview.js";
+import {brand,tabs,themeControl} from "./navigation.js";
 import {chatChannel,chatNotice} from "./crm_chat.js";
 
 export function phoneApp(X){
   const {h,add,api,icon,S,can,ENT,load,label,money,ago,date,A,mk,stc,ownerName,formEl,nav,show,close,convertLead,modalTask,quick,SECTIONS,nameOf,members,logout}=X;
   document.body.classList.add("mapp-on");
   const root=h("div","ma");root.id="mapp";
-  const stage=h("div","ma-stage"),tabbar=h("nav","ma-tabs"),fab=h("button","ma-fab","+");
-  fab.type="button";fab.setAttribute("aria-label","Create");
+  const stage=h("div","ma-stage"),tabbar=h("nav","ma-tabs");
   const off=h("div","ma-off","You are offline. Showing saved data; changes need a connection.");off.hidden=navigator.onLine;
   addEventListener("offline",()=>off.hidden=false);addEventListener("online",()=>off.hidden=true);
-  add(root,off,stage,tabbar,fab);document.body.appendChild(root);
+  add(root,off,stage,tabbar);document.body.appendChild(root);
 
-  const first=()=>(ownerName(S.me.me.uid)||"there").split(/\s+/)[0];
   const initials=n=>(String(n||"?").trim().split(/\s+/).map(x=>x[0]).slice(0,2).join("")||"?").toUpperCase();
   const today=()=>new Date().toISOString().slice(0,10);
   const ER=(p,m)=>{p.appendChild(h("p","ma-err",m))};
@@ -56,16 +50,25 @@ export function phoneApp(X){
     b.addEventListener("touchend",()=>{scr.top.classList.remove("pull");if(on&&pull>110&&scr.reload){for(const k of["leads","deals","contacts","companies","tasks"])S.data[k]=null;scr.reload()}on=false})}
 
   // ---------------------------------------------------------------- tabs
-  const TABS=()=>[
-    ["home","Home","trend",true],
-    ["chats","Chats","send",can("leads","v")],
-    ["crm","CRM","layers",["leads","deals","contacts","companies"].some(e=>can(e,"v"))],
-    ["tasks","Tasks","check",can("tasks","v")],
-    ["menu","Menu","grid",true]].filter(t=>t[3]);
-  function drawTabs(){tabbar.innerHTML="";for(const[k,l,ic]of TABS()){const b=h("button","ma-tab"+(k===tab?" on":""));b.type="button";b.dataset.k=k;add(b,icon(ic,23),h("span",null,l));b.onclick=()=>go(k);tabbar.appendChild(b)}}
-  function go(k){if(depth>0){const d=depth;depth=0;silent=true;history.go(-d)}tab=k;closeSheet();drawTabs();const fn={home,chats,crm,tasks,menu}[k];resetTo(fn());fab.hidden=!(k==="home"||k==="crm"||k==="tasks")||!creatable().length}
+  function drawTabs(){
+    tabs(tabbar,tab,k=>{if(k==="create")return create();if(k==="crm"&&can("leads","v")){S.ma??={};S.ma.crm="leads";S.ma.f="all"}go(k)},k=>{
+      if(k==="chats")return can("leads","v");
+      if(k==="crm")return ["leads","deals","contacts","companies"].some(e=>can(e,"v"));
+      if(k==="create")return creatable().length||can("reports","v");
+      return true;
+    });
+  }
+  function go(k){
+    if(depth>0){const d=depth;depth=0;silent=true;history.go(-d)}
+    tab=k;closeSheet();drawTabs();resetTo(({home,chats,crm,tasks,menu})[k]());
+  }
   const creatable=()=>["leads","deals","contacts","companies","tasks"].filter(e=>can(e,"c"));
-  fab.onclick=()=>sheet("Create new",b=>{const g=h("div","ma-list");for(const e of creatable()){const r=h("button","ma-row");r.type="button";add(r,h("span","ma-dot "+e),h("b",null,"New "+ENT[e].one));r.onclick=()=>{closeSheet();if(e==="tasks")newTask();else record(e,null)};g.appendChild(r)}b.appendChild(g)});
+  const create=()=>sheet("Create new",b=>{const g=h("div","ma-list");
+    if(can("reports","v")){
+      const post=h("button","ma-row");post.append(icon("pen"),h("b",null,"Social post"));
+      post.onclick=()=>{closeSheet();nav("an:publish")};g.append(post);
+    }
+    for(const e of creatable()){const r=h("button","ma-row");r.type="button";add(r,h("span","ma-dot "+e),h("b",null,"New "+ENT[e].one));r.onclick=()=>{closeSheet();if(e==="tasks")newTask();else record(e,null)};g.appendChild(r)}b.appendChild(g)});
 
   // ---------------------------------------------------------------- shared pieces
   const av=(name,c)=>{const a=h("span","ma-av",initials(name));if(c)a.style.background=c;else{let k=0;for(const ch of String(name||""))k=(k*31+ch.charCodeAt(0))%360;a.style.background=`hsl(${k} 50% 42%)`}return a};
@@ -73,9 +76,8 @@ export function phoneApp(X){
   const phoneOf=(e,r)=>{if(r.phone)return r.phone;if(e==="deals"){const c=A(S.data.contacts).find(x=>x.id===r.contactId);return c&&c.phone||""}return""};
   const emailOf=(e,r)=>{if(r.email)return r.email;if(e==="deals"){const c=A(S.data.contacts).find(x=>x.id===r.contactId);return c&&c.email||""}return""};
   const clean=p=>String(p||"").replace(/[^+\d]/g,"");
-  const waLink=(p,name)=>"https://wa.me/"+clean(p).replace(/^\+/,"").replace(/^00/,"")+"?text="+encodeURIComponent("Hi "+String(name||"").split(" ")[0]+", ");
   const logAct=(e,id,type,text)=>api("POST","/api/crm/activity",{relType:e,relId:id,type,text}).catch(()=>{});
-  function circle(cls,ic,href,label2,fn){const a=h("a","ma-ic "+cls);a.href=href;if(href.startsWith("http")){a.target="_blank";a.rel="noopener"}a.setAttribute("aria-label",label2);a.appendChild(icon(ic,19));a.onclick=ev=>{ev.stopPropagation();fn&&fn()};return a}
+  function circle(cls,ic,href,label2,fn){const a=h("a","ma-ic "+cls);a.href=href;if(href.startsWith("http")){a.target="_blank";a.rel="noopener"}a.setAttribute("aria-label",label2);a.appendChild(icon(ic,19));a.onclick=ev=>{ev.stopPropagation();if(href==="#")ev.preventDefault();fn&&fn()};return a}
   function subOf(e,r){return e==="deals"?[r.contactName,r.companyName].filter(Boolean).join(" · "):e==="leads"?[r.company,r.source&&label(r.source)].filter(Boolean).join(" · "):e==="contacts"?[r.title,r.companyName||nameOf("companies",r.companyId)].filter(Boolean).join(" · "):[r.industry,r.city].filter(Boolean).join(" · ")}
   function card(e,r){
     const key=ENT[e].key,s=key?r[key]:"",c=h("div","ma-card");
@@ -83,20 +85,22 @@ export function phoneApp(X){
     const l1=h("div","ma-c1");add(l1,h("b",null,r.title||r.name||"Untitled"));
     const sub=subOf(e,r);const l2=h("div","ma-c2",sub||" ");const l3=h("div","ma-c3");if(s)l3.appendChild(stPill(s));l3.appendChild(h("span",null,ago(r.updatedAt||r.createdAt)));
     add(main,l1,l2,l3);if(r.value)right.appendChild(h("b",null,money(r.value)));
-    const ph=phoneOf(e,r);if(ph&&e!=="companies"){const q=h("div","ma-q");add(q,circle("call","phone","tel:"+clean(ph),"Call",()=>logAct(e,r.id,"call","Call started from the CRM ("+ph+")")),circle("wa","send",waLink(ph,r.name||r.title),"WhatsApp",()=>logAct(e,r.id,"note","WhatsApp chat opened")));right.appendChild(q)}
+    const ph=phoneOf(e,r);if(ph&&e!=="companies"){const q=h("div","ma-q");add(q,circle("call","phone","tel:"+clean(ph),"Call",()=>logAct(e,r.id,"call","Call started from the CRM ("+ph+")")),circle("wa","send","#","WhatsApp inbox",()=>go("chats")));right.appendChild(q)}
     add(c,a,main,right);c.onclick=()=>record(e,r);return c}
   const empty=(t,b)=>{const d=h("div","ma-empty");add(d,h("b",null,t),b?h("p",null,b):null);return d};
 
   // ---------------------------------------------------------------- HOME
   function home(){
     const scr=screen("");scr.root.classList.add("home");scr.top.innerHTML="";
-    const lg=h("img","ma-logo");lg.src="/static/ficx-mark.svg";lg.alt="ficx";const hi=h("div","ma-hi");add(hi,h("small",null,S.me.workspace.name),h("h1",null,(new Date().getHours()<12?"Good morning, ":new Date().getHours()<18?"Good afternoon, ":"Good evening, ")+first()));
-    const sb=h("button","ma-ibtn");sb.type="button";sb.setAttribute("aria-label","Search");sb.appendChild(icon("search",22));sb.onclick=globalSearch;add(scr.top,lg,hi,sb);
-    scr.reload=async()=>{scr.body.innerHTML="";scr.body.appendChild(h("div","ma-load","Loading…"));
-      const ents=["leads","deals","tasks","contacts","companies"].filter(e=>can(e,"v"));await Promise.all(ents.map(e=>load(e).catch(()=>[])));
-      let k=null;try{k=(await api("GET","/api/crm/dashboard?days=30")).kpis}catch(e){}
-      const b=scr.body;b.innerHTML="";
-      if(k){const st=h("div","ma-kpis");for(const[l,v,sub]of[["Open pipeline",money(k.pipeline),""],["Won (30 days)",money(k.revenue),k.won+" deals"],["New leads",String(k.leads),"30 days"],["Open tasks",String(k.tasksOpen),k.tasksOverdue?k.tasksOverdue+" overdue":"all on time"]]){const c=h("div","ma-kpi");add(c,h("small",null,l),h("b",null,v),h("em",null,sub));st.appendChild(c)}b.appendChild(st)}
+    const search=h("button","fx-button fx-icon");
+    search.setAttribute("aria-label","Search");search.append(icon("search",20));search.onclick=globalSearch;
+    scr.top.append(brand(),X.company(),themeControl(),search);
+    scr.reload=async()=>{
+      const report=h("div"),b=h("div","fx-today");
+      scr.body.replaceChildren(report,b);
+      if(can("reports","v"))overview(report,X);
+      const ents=["leads","deals","tasks","contacts","companies"].filter(e=>can(e,"v"));
+      await Promise.all(ents.map(e=>load(e).catch(()=>[])));
       const sc=h("div","ma-chips");for(const[e,l]of[["leads","Leads"],["deals","Deals"],["contacts","Contacts"],["companies","Companies"]])if(can(e,"v")){const c=h("button","ma-chip",l+" ("+A(S.data[e]).length+")");c.type="button";c.onclick=()=>{S.ma=S.ma||{};S.ma.crm=e;go("crm")};sc.appendChild(c)}b.appendChild(sc);
       const sec=(t,items,more)=>{if(!items.length)return;const s=h("section","ma-sec"),hd=h("div","ma-sec-h");hd.appendChild(h("h3",null,t));if(more){const m=h("button","ma-link","See all");m.type="button";m.onclick=more;hd.appendChild(m)}s.appendChild(hd);for(const x of items)s.appendChild(x);b.appendChild(s)};
       const t=today(),due=A(S.data.tasks).filter(x=>!x.done&&x.due&&x.due<=t&&(x.assigneeUid===S.me.me.uid||!x.assigneeUid)).sort((a,c)=>a.due<c.due?-1:1).slice(0,5);
@@ -105,7 +109,7 @@ export function phoneApp(X){
       sec("New leads to contact",nl.map(x=>card("leads",x)),()=>{S.ma=S.ma||{};S.ma.crm="leads";S.ma.f="new";go("crm")});
       const hot=A(S.data.deals).filter(x=>!["won","lost"].includes(x.stage)).sort((a,c)=>(c.value||0)-(a.value||0)).slice(0,5);
       sec("Biggest open deals",hot.map(x=>card("deals",x)),()=>{S.ma=S.ma||{};S.ma.crm="deals";go("crm")});
-      if(!b.querySelector(".ma-sec")&&!k)b.appendChild(empty("Nothing here yet","Leads, deals and tasks you add will show up on this screen. Tap + to start."))};
+      if(!b.querySelector(".ma-sec")&&!can("reports","v"))b.appendChild(empty("Nothing here yet","Leads, deals and tasks you add will show up on this screen. Tap Create to start."))};
     scr.reload();return scr}
 
   function globalSearch(){
@@ -119,19 +123,31 @@ export function phoneApp(X){
 
   // ---------------------------------------------------------------- CRM (Leads / Deals / Contacts / Companies)
   function crm(){
-    const ents=["leads","deals","contacts","companies"].filter(e=>can(e,"v"));S.ma=S.ma||{};if(!ents.includes(S.ma.crm))S.ma.crm=ents.includes("deals")?"deals":ents[0];
-    const scr=screen("CRM");const seg=h("div","ma-seg");scr.top.after(seg);
+    const ents=["leads","deals","contacts","companies"].filter(e=>can(e,"v"));S.ma=S.ma||{};if(!ents.includes(S.ma.crm))S.ma.crm=ents[0];
+    const scr=screen("Leads");const seg=h("div","ma-seg");scr.top.after(seg);
     const bar=h("div","ma-filter"),q=mk("input",{placeholder:"Search…",type:"search"});q.className="ma-search";const chips=h("div","ma-chips"),sum=h("div","ma-sum"),list=h("div","ma-list2");add(bar,q,chips);add(scr.body,bar,sum,list);
     let limit=40;
-    const draw=()=>{const e=S.ma.crm,spec=ENT[e];seg.innerHTML="";for(const k of ents){const b=h("button","ma-segb"+(k===e?" on":""),label(ENT[k].one)+"s");b.type="button";b.onclick=()=>{if(S.ma.crm!==k){S.ma.crm=k;S.ma.f="all";limit=40;q.value="";scr.reload()}};seg.appendChild(b)}
+    const draw=()=>{const e=S.ma.crm,spec=ENT[e];scr.title.textContent=label(e);seg.innerHTML="";for(const k of ents){const b=h("button","ma-segb"+(k===e?" on":""),label(k));b.type="button";b.onclick=()=>{if(S.ma.crm!==k){S.ma.crm=k;S.ma.f="all";limit=40;q.value="";scr.reload()}};seg.appendChild(b)}
       const items=A(S.data[e]),f=S.ma.f||"all",t=q.value.trim().toLowerCase(),key=spec.key;
-      chips.innerHTML="";const cs=[["all","All"],["my","Mine"]];if(key)for(const s of spec.stages())cs.push([s,label(s)]);
-      for(const[k,l]of cs){const n=k==="all"?items.length:k==="my"?items.filter(x=>x.ownerUid===S.me.me.uid).length:items.filter(x=>x[key]===k).length;const c=h("button","ma-chip"+(f===k?" on":""),l+" "+n);c.type="button";if(key&&k!=="all"&&k!=="my")c.style.setProperty("--c",stc(k));c.onclick=()=>{S.ma.f=k;limit=40;draw()};chips.appendChild(c)}
+      chips.replaceChildren();
+      for(const [value,title] of [["all","All"],["my","Mine"]]){
+        const n=value==="all"?items.length:items.filter(x=>x.ownerUid===S.me.me.uid).length;
+        const b=h("button","ma-chip"+(f===value?" on":""),title+" "+n);
+        b.onclick=()=>{S.ma.f=value;limit=40;draw()};chips.append(b);
+      }
+      if(key){
+        const picker=mk("select",{ariaLabel:"Filter by "+key});
+        picker.add(new Option(e==="deals"?"All stages":"All statuses","all"));
+        for(const stage of spec.stages())picker.add(new Option(label(stage)+" ("+items.filter(x=>x[key]===stage).length+")",stage));
+        picker.value=f==="my"?"all":f;
+        picker.onchange=()=>{S.ma.f=picker.value;limit=40;draw()};
+        chips.append(picker);
+      }
       const rs=items.filter(x=>(f==="all"||(f==="my"?x.ownerUid===S.me.me.uid:x[key]===f))&&(!t||JSON.stringify(Object.values(x)).toLowerCase().includes(t))).sort((a,c)=>new Date(c.updatedAt||c.createdAt||0)-new Date(a.updatedAt||a.createdAt||0));
-      sum.textContent=rs.length+" "+(rs.length===1?spec.one:spec.one+"s")+(e==="deals"||e==="leads"?" · "+money(rs.reduce((a,x)=>a+(x.value||0),0)):"");
+      sum.textContent=rs.length+" "+(rs.length===1?spec.one:e)+(e==="deals"||e==="leads"?" · "+money(rs.reduce((a,x)=>a+(x.value||0),0)):"");
       list.innerHTML="";for(const r of rs.slice(0,limit))list.appendChild(card(e,r));
       if(rs.length>limit){const m=h("button","ma-more","Show more");m.type="button";m.onclick=()=>{limit+=40;draw()};list.appendChild(m)}
-      if(!rs.length)list.appendChild(empty("Nothing here yet",can(e,"c")?"Tap + to add a "+spec.one+".":""))};
+      if(!rs.length)list.appendChild(empty("Nothing here yet",can(e,"c")?"Tap Create to add a "+spec.one+".":""))};
     q.oninput=()=>{limit=40;draw()};
     scr.reload=async()=>{const e=S.ma.crm;list.innerHTML="";list.appendChild(h("div","ma-load","Loading…"));try{await Promise.all([load(e),load("contacts"),load("companies")].map(p=>p.catch(()=>[])));draw()}catch(x){list.innerHTML="";ER(list,x.message)}};
     scr.onshow=()=>{S.data[S.ma.crm]?draw():scr.reload()};scr.reload();return scr}
@@ -152,14 +168,14 @@ export function phoneApp(X){
       try{await api("POST","/api/crm/save?e="+e,o);S.data[e]=null;toast(isNew?"Created":"Saved");if(isNew){back()}else{Object.assign(rec,o);dirty=false;drawHdr();scr.title.textContent=rec.title||rec.name||"";show_("overview")}}catch(x){toast(x.message)}sv.disabled=false};
     const setStage=async s=>{if(e==="leads"&&s==="converted"){if(rec)convertLead(rec);return}let lr;if(s==="lost"&&e==="deals"){lr=prompt("Why was this deal lost? (optional)");if(lr===null)return}cur=s;drawHdr();
       if(rec&&can(e,"e")){try{const o={id:rec.id,[spec.key]:s};if(lr!=null)o.lostReason=lr;await api("POST","/api/crm/save?e="+e,o);rec[spec.key]=s;S.data[e]=null;toast("Moved to "+label(s))}catch(x){toast(x.message)}}};
-    function drawHdr(){if(!hdr){hdr=h("div","ma-rh");body.prepend(hdr)}hdr.innerHTML="";const nm=(rec&&(rec.title||rec.name))||(f.get()[spec.fields()[0].k])||"";
+    function drawHdr(){if(!hdr){hdr=h("div","ma-rh fx-glass");body.prepend(hdr)}hdr.innerHTML="";const nm=(rec&&(rec.title||rec.name))||(f.get()[spec.fields()[0].k])||"";
       const top=h("div","ma-rh1");add(top,av(nm||"?",spec.key?stc(cur):null),(()=>{const d=h("div","ma-rht");add(d,h("h2",null,nm||"New "+spec.one),h("p",null,rec?subOf(e,rec):""));return d})());hdr.appendChild(top);
       const meta=h("div","ma-rm");if(spec.key){const sp=h("button","ma-stage-btn");sp.type="button";sp.style.setProperty("--c",stc(cur));sp.append(label(cur||"Choose stage")+" ▾");if(rec&&!can(e,"e"))sp.disabled=true;sp.onclick=()=>sheet("Stage",b=>{const g=h("div","ma-list");for(const s of spec.stages()){const r=h("button","ma-row"+(s===cur?" on":""));r.type="button";const d=h("span","ma-dot");d.style.background=stc(s);add(r,d,h("b",null,label(s)));r.onclick=()=>{closeSheet();setStage(s)};g.appendChild(r)}b.appendChild(g)});meta.appendChild(sp)}
       if(rec&&rec.value)meta.appendChild(h("b","ma-val",money(rec.value)));hdr.appendChild(meta);
       if(rec){const ph=phoneOf(e,rec),em=emailOf(e,rec),ac=h("div","ma-acts"),nm2=rec.name||rec.title;
         const A1=(ic,t,href,fn,dis)=>{const a=h(href?"a":"button","ma-act"+(dis?" dis":""));if(href){a.href=href;if(href.startsWith("http")){a.target="_blank";a.rel="noopener"}}else a.type="button";add(a,icon(ic,21),h("span",null,t));if(fn)a.onclick=fn;return a};
         ac.appendChild(A1("phone","Call",ph?"tel:"+clean(ph):null,()=>{ph?logAct(e,rec.id,"call","Call started from the CRM ("+ph+")"):toast("No phone number yet")},!ph));
-        ac.appendChild(A1("send","WhatsApp",ph?waLink(ph,nm2):null,()=>{ph?logAct(e,rec.id,"note","WhatsApp chat opened"):toast("No phone number yet")},!ph));
+        ac.appendChild(A1("send","WhatsApp",null,()=>go("chats")));
         ac.appendChild(A1("send","Email",em?"mailto:"+em:null,()=>{em?logAct(e,rec.id,"email","Email opened from the CRM"):toast("No email yet")},!em));
         if(can("tasks","c"))ac.appendChild(A1("check","Task",null,()=>newTask({relType:e,relId:rec.id,relName:nm2||"",assigneeUid:rec.ownerUid||S.me.me.uid})));
         hdr.appendChild(ac);
@@ -182,8 +198,8 @@ export function phoneApp(X){
       if(e==="companies"){push2("Website",cur2.website);push2("Industry",cur2.industry);push2("City",cur2.city);push2("Size",cur2.size)}
       push2("Responsible",ownerName(cur2.ownerUid));push2("Created",date(cur2.createdAt));
       if(A(cur2.tags).length)push2("Tags",cur2.tags.join(", "));
-      const c=h("div","ma-facts");for(const[l,v]of rows){const r=h("div","ma-fact");add(r,h("small",null,l),h("span",null,v));c.appendChild(r)}pane.appendChild(c);
-      if(cur2.notes){const n=h("div","ma-note");add(n,h("small",null,"Comments"),h("p",null,cur2.notes));pane.appendChild(n)}
+      const c=h("div","ma-facts fx-glass");for(const[l,v]of rows){const r=h("div","ma-fact");add(r,h("small",null,l),h("span",null,v));c.appendChild(r)}pane.appendChild(c);
+      if(cur2.notes){const n=h("div","ma-note fx-glass");add(n,h("small",null,"Comments"),h("p",null,cur2.notes));pane.appendChild(n)}
       const nx=h("div","ma-hint");nx.textContent="Tap Details to edit, or Activity to log a call, note or meeting.";pane.appendChild(nx)}
     async function activity(){let mode="note";
       if(can(e,"e")){const comp=h("div","ma-comp"),ch=h("div","ma-chips");
@@ -213,16 +229,18 @@ export function phoneApp(X){
     const draw=()=>{const t=today(),mode=S.ma.tm||"today";seg.innerHTML="";for(const[k,l]of[["today","Today"],["open","Open"],["overdue","Overdue"],["done","Done"]]){const b=h("button","ma-segb"+(k===mode?" on":""),l);b.type="button";b.onclick=()=>{S.ma.tm=k;draw()};seg.appendChild(b)}
       const mine=A(S.data.tasks).filter(x=>x.assigneeUid===S.me.me.uid||!x.assigneeUid||can("team","v"));
       const rs=mine.filter(x=>mode==="done"?x.done:mode==="today"?!x.done&&x.due&&x.due<=t:mode==="overdue"?!x.done&&x.due&&x.due<t:!x.done).sort((a,c)=>(a.due||"9")<(c.due||"9")?-1:1);
-      list.innerHTML="";for(const r of rs)list.appendChild(taskRow(r));if(!rs.length)list.appendChild(empty(mode==="today"?"Nothing due today":"Nothing here","Tap + to add a task."))};
+      list.innerHTML="";for(const r of rs)list.appendChild(taskRow(r));if(!rs.length)list.appendChild(empty(mode==="today"?"Nothing due today":"Nothing here","Tap Create to add a task."))};
     scr.reload=async()=>{list.innerHTML="";list.appendChild(h("div","ma-load","Loading…"));try{await load("tasks");draw()}catch(x){list.innerHTML="";ER(list,x.message)}};
     scr.onshow=()=>{S.data.tasks?draw():scr.reload()};scr.reload();return scr}
 
   // ---------------------------------------------------------------- CHATS
   function chats(){
-    const scr=screen("Chats");const list=h("div","ma-list2");const aw=h("button","bz-btn","AI auto-reply setup");aw.onclick=()=>window.aiWizard(api);scr.body.appendChild(aw);scr.body.appendChild(list);let data=[];
+    const scr=screen("Inbox");const list=h("div","ma-list2");const aw=h("button","bz-btn","AI auto-reply setup");aw.onclick=()=>window.aiWizard(api);const search=mk("input",{type:"search",placeholder:"Search conversations",ariaLabel:"Search conversations"});
+    scr.body.append(add(h("div","phone-inbox"),search,aw),list);let data=[];
+    search.oninput=()=>draw();
     const sig=d=>d.map(c=>[c.id,c.updatedAt,A(c.msgs).length,c.status,c.lastError].join(":")).join("|");let last="";
-    const draw=()=>{list.innerHTML="";for(const c of data){const r=h("div","ma-chat"),a=av((c.name||"?"),c.channel==="instagram"?"#d6249f":c.channel==="whatsapp"?"#25a35a":"#1877f2");const lm=A(c.msgs).slice(-1)[0]||{};const m=h("div","ma-cm");add(m,h("b",null,c.name||"Contact"),h("span",null,lm.t||""));const rt=h("div","ma-cr");add(rt,h("small",null,ago(lm.at)),h("em",null,chatChannel(c)||label(c.channel)));add(r,a,m,rt);r.onclick=()=>conversation(c);list.appendChild(r)}
-      if(!data.length)list.appendChild(empty("No conversations yet","They appear here as soon as someone messages or comments on a connected Page or Instagram account."))};
+    const draw=()=>{list.innerHTML="";for(const c of data){if(![c.name,c.channel,chatChannel(c),A(c.msgs).at(-1)?.t].join(" ").toLowerCase().includes(search.value.toLowerCase().trim()))continue;const r=h("button","ma-chat"),a=av((c.name||"?"),c.channel==="instagram"?"#d6249f":c.channel==="whatsapp"?"#25a35a":"#1877f2");const lm=A(c.msgs).slice(-1)[0]||{};const m=h("div","ma-cm");add(m,h("b",null,(c.salesAlert?c.salesAlert+" · ":"")+(c.name||"Contact")),h("span",null,lm.t||""));const rt=h("div","ma-cr");add(rt,h("small",null,ago(lm.at)),h("em",null,chatChannel(c)||label(c.channel)));add(r,a,m,rt);r.onclick=()=>conversation(c);list.appendChild(r)}
+      if(data.length&&!list.childElementCount)list.append(empty("No matching conversations"));if(!data.length)list.appendChild(empty("No conversations yet","They appear here as soon as someone messages or comments on a connected Page or Instagram account."))};
     scr.reload=async()=>{try{data=A((await api("GET","/api/crm/chats")).chats);last=sig(data);draw()}catch(x){list.innerHTML="";ER(list,x.message)}};
     const tm=setInterval(async()=>{if(!document.body.contains(scr.root)){clearInterval(tm);return}if(scr.root.hidden||document.hidden)return;try{const d=A((await api("GET","/api/crm/chats")).chats);if(sig(d)!==last){data=d;last=sig(d);draw()}}catch(x){}},5000);
     scr.onshow=()=>scr.reload();scr.reload();return scr}
@@ -242,14 +260,14 @@ export function phoneApp(X){
     push(scr)}
 
   // ---------------------------------------------------------------- MENU
-  const PRIMARY=new Set(["leads","deals","contacts","companies","tasks","chats"]);
+  const PRIMARY=new Set(["leads","deals","contacts","companies","dashboard","chats"]);
   function menu(){
-    const scr=screen("Menu");const b=scr.body;if(X.wsBar)b.appendChild(X.wsBar());
+    const scr=screen("More");const b=scr.body;if(X.wsBar)b.appendChild(X.wsBar());
     const pc=h("div","ma-prof");add(pc,av(ownerName(S.me.me.uid)),(()=>{const d=h("div");add(d,h("b",null,ownerName(S.me.me.uid)),h("small",null,S.me.workspace.name+" · "+label(S.me.me.role)));return d})());b.appendChild(pc);
     for(const sec of SECTIONS){const its=sec.items.filter(i=>can(i[2],"v")&&!PRIMARY.has(i[0]));if(!its.length)continue;
       b.appendChild(h("h4","ma-grp",sec.t));const g=h("div","ma-menu");
-      for(const[k,l,,ic]of its){const r=h("button","ma-mrow");r.type="button";add(r,(()=>{const s=h("span","ma-mi");s.appendChild(icon(ic,20));return s})(),h("b",null,l),h("span","ma-chev","›"));r.onclick=()=>legacy(k,l);g.appendChild(r)}b.appendChild(g)}
-    b.appendChild(h("h4","ma-grp","Appearance"));const t=h("div","ma-seg in");for(const[k,l]of[["dark","Dark"],["slate","Slate"],["light","Light"]]){const x=h("button","ma-segb"+(document.documentElement.dataset.theme===k?" on":""),l);x.type="button";x.onclick=()=>{const o=document.querySelector('.bz-theme button[data-t="'+k+'"]');if(o)o.click();[...t.children].forEach(y=>y.classList.toggle("on",y===x))};t.appendChild(x)}b.appendChild(t);
+      for(const[k,l,,ic]of its){const r=h("button","ma-mrow");r.type="button";add(r,(()=>{const s=h("span","ma-mi");s.appendChild(icon(ic,20));return s})(),h("b",null,l),h("span","ma-chev","›"));r.onclick=()=>k==="tasks"?go(k):legacy(k,l);g.appendChild(r)}b.appendChild(g)}
+    b.appendChild(h("h4","ma-grp","Appearance"));const t=h("div","ma-seg in");for(const[k,l]of[["dark","Dark"],["slate","Slate"],["light","Light"]]){const x=h("button","ma-segb"+(document.documentElement.dataset.theme===k?" on":""),l);x.type="button";x.onclick=()=>{document.documentElement.dataset.theme=k;localStorage.setItem("bz-theme",k);[...t.children].forEach(y=>y.classList.toggle("on",y===x))};t.appendChild(x)}b.appendChild(t);
     const al=h("a","ma-mrow solo");al.href="/dashboard";add(al,(()=>{const s=h("span","ma-mi");s.appendChild(icon("bars",20));return s})(),h("b",null,"Analytics home"),h("span","ma-chev","›"));b.appendChild(al);
     const lo=h("button","ma-mrow solo bad");lo.type="button";add(lo,(()=>{const x=h("span","ma-mi");x.appendChild(icon("userminus",20));return x})(),h("b",null,"Log out"),h("span","ma-chev","\u203A"));lo.onclick=()=>sheet("Log out of ficx?",bd=>{const g=h("div","ma-list"),y=h("button","ma-row bad");y.type="button";y.appendChild(h("b",null,"Yes, log me out"));y.onclick=()=>logout();const n=h("button","ma-row");n.type="button";n.appendChild(h("b",null,"Stay signed in"));n.onclick=closeSheet;add(g,y,n);bd.appendChild(g)});b.appendChild(lo);
     return scr}

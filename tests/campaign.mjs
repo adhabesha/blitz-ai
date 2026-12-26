@@ -1,7 +1,8 @@
 // Exercise the real dashboard modules against synthetic accounts. No live provider calls.
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
-import {chromium} from "playwright-core";
+import {createRequire} from "node:module";
+const {chromium}=createRequire(import.meta.url)("playwright-core");
 const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||"/usr/bin/google-chrome"});
 const company={id:"company-1",name:"Sample Studio",website:"https://company.test/book?ref=demo"};
 const account={id:"act_123456",name:"Example Ads",currency:"USD"};
@@ -53,7 +54,7 @@ async function respond(route){
   if(p==="/api/adcreative")return json({concepts:[{adCopy:{headline:"Try it",primary:"Book a demo",description:"Today"}}]});
   if(p==="/api/ads/accounts")return json({accounts:[account],maxDaily:20});
   if(p==="/api/ads/launch")return json({account:"123456",campaignId:campaign.id,dailyBudget:10,summary:"Test campaign"});
-  if(p==="/api/publish")return json({id:"pub1"});
+  if(p==="/api/publish"){assert.equal(request.headers()["x-approved"],p);return json({id:"pub1"})}
   if(p==="/api/publish/status")return json({done:true,items:[{platform:"facebook",state:"done"}]});
   if(p==="/api/rag/performance"){
     if(!q.get("id"))return json({campaigns:[campaign]});
@@ -304,6 +305,7 @@ try{
     await page.goto("about:blank");
     await page.setViewportSize({width:mobile?390:1100,height:844});
     await page.goto("https://ficx.test/crm");
+    if(!mobile)await page.locator('#nav .tx').filter({hasText:'Inbox'}).click();
     await page.locator('[data-k="chats"]:visible').click();
     await page.getByText("WhatsApp · ID …6789",{exact:true}).click();
     const notice=page.locator(".crm-chat-notice");
@@ -324,6 +326,72 @@ try{
     await page.unroute("**/api/crm/chat/send");
   }
   console.log("Verified WhatsApp test sender guidance, draft retention and reply recovery on desktop and mobile.");
+  company.offerings=[
+    {id:"1111111111111111",name:"First service",url:"https://company.test/first",keywords:"first"},
+    {id:"2222222222222222",name:"Second service",keywords:"second"}
+  ];
+  await page.goto("https://ficx.test/dashboard");
+  await page.getByTitle("Choose offerings").click();
+  await page.getByLabel("First service").check();
+  await page.getByLabel("Second service").check();
+  const reports=page.waitForRequest(r=>r.url().endsWith("/api/reports"));
+  await page.getByRole("button",{name:"Apply",exact:true}).click();
+  await page.getByRole("button",{name:"2 offerings"}).waitFor();
+  assert.equal((await reports).headers()["x-offerings"],company.offerings.map(o=>o.id).join(","));
+  assert.equal(await page.locator("#seo-seed").inputValue(),"first, second");
+  assert.equal(await page.locator("#w-url").inputValue(),company.offerings[0].url);
+  pages.clear();
+  if(page.viewportSize().width<=760)await page.locator('.ma-tab[data-k="menu"]').click();
+  await page.locator('[data-kind="runadsgen"]').click();
+  await expectText("Use for ads");
+  await step(2);
+  await click("Tracking links");
+  const output=root.locator(".rg-copy textarea");
+  const target=new URL(await output.inputValue());
+  const ids=company.offerings.map(o=>o.id).join(",");
+  assert.equal(target.searchParams.get("offering_id"),ids);
+  assert.equal(target.pathname,"/first");
+  await root.getByLabel("Destination",{exact:true}).selectOption("whatsapp");
+  const phone=root.getByLabel("Business phone with country code");
+  await phone.fill("1234567890");
+  await phone.blur();
+  const chat=new URL(await output.inputValue());
+  assert.equal(chat.hostname,"wa.me");
+  assert(chat.searchParams.get("text").includes("[ficx:"+target.searchParams.get("utm_campaign")+"] [offers:"+ids+"]"));
+  await page.route("**/api/workspace",r=>r.fulfill({json:{mode:"ficx",companies:[company]}}));
+  await page.goto("https://ficx.test/crm");
+  await page.waitForURL("**/dashboard");
+  await page.getByRole("button",{name:"Inbox",exact:true}).click();
+  await page.getByText("Switch to Hybrid",{exact:true}).waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator('.ma-tab[data-k="menu"]').click();
+  await page.locator('.fx-popup [data-kind="website"]').click();
+  await page.evaluate(async()=>{
+    const {renderReport}=await import("/static/report.js");
+    const data={target:"Demo data",kind:"website",pages:[{id:"fixes",title:"Fixes"},{id:"audit",title:"Audit"}],checks:[{status:"pass",category:"Speed",name:"Load time",value:"1s"}]};
+    sessionStorage.setItem("bz-page-website","fixes");
+    renderReport(document.querySelector("#result"),data,[]);
+  });
+  await page.locator(".stack-table td[data-column=Check]").waitFor();
+  await page.getByLabel("Report section").selectOption("audit");
+  await page.getByLabel("Report section").selectOption("fixes");
+  await page.locator('.ma-tab[data-k="create"]').click();
+  await page.locator('.post-compose').waitFor();
+  await page.evaluate(()=>window.scrollTo(0,0));
+  if(process.env.PREVIEW)await page.screenshot({path:process.env.PREVIEW+"/publish-390.png"});
+  await page.locator(".post-tools summary").click();
+  await page.locator(".post-tools input").first().fill("Trial");
+  await page.locator(".post-destinations").waitFor();
+  assert(await page.locator(".post-layout").evaluate(n=>n.scrollWidth<=n.clientWidth+1), "Publishing form overflow");
+  await page.locator('.ma-tab[data-k="menu"]').click();
+  await page.getByLabel("Find a tool").fill("Optimizer");
+  await page.locator('.fx-popup [data-kind="optimizer"]').click();
+  await page.locator("#o-title").waitFor();
+  await page.setViewportSize({width:1280,height:880});
+  await page.locator('[data-kind="publish"]').click();
+  assert.equal(await page.locator(".post-tools input").first().inputValue(),"Trial");
+  await page.evaluate(()=>window.scrollTo(0,0));
+  if(process.env.PREVIEW)await page.screenshot({path:process.env.PREVIEW+"/publish-1280.png"});
   assert.deepEqual(errors,[]);
   console.log("Passed desktop and mobile campaign flow, company isolation and spending checks.");
 }catch(e){

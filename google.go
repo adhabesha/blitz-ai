@@ -79,7 +79,7 @@ func (s *server) checkState(st string) (string, bool) {
 }
 
 func (s *server) googleStart(w http.ResponseWriter, r *http.Request) {
-	uid, err := s.uid(r)
+	uid, err := s.connectionUID(r)
 	if err != nil {
 		http.Error(w, "unauthorized", 401)
 		return
@@ -133,7 +133,12 @@ func (s *server) googleCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	doc := s.db.Collection("users").Doc(uid).Collection("private").Doc("google")
 	if tk.RefreshToken != "" {
-		if _, err := doc.Set(r.Context(), map[string]any{"refreshToken": tk.RefreshToken, "updatedAt": time.Now()}); err != nil {
+		data := map[string]any{"refreshToken": tk.RefreshToken, "updatedAt": time.Now()}
+		if err := lockTokens(data, "refreshToken"); err != nil {
+			http.Error(w, "Cannot store connection", 500)
+			return
+		}
+		if _, err := doc.Set(r.Context(), data); err != nil {
 			http.Redirect(w, r, "/dashboard?google=error", http.StatusFound)
 			return
 		}
@@ -146,6 +151,7 @@ func (s *server) googleCallback(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) accessToken(ctx context.Context, uid string) (string, error) {
+	uid = s.connectionOwner(ctx, uid)
 	if v, ok := tokCache.Load(uid); ok {
 		if e := v.(tokEntry); time.Now().Before(e.exp) {
 			return e.tok, nil
@@ -155,7 +161,10 @@ func (s *server) accessToken(ctx context.Context, uid string) (string, error) {
 	if err != nil {
 		return "", userErr("Connect your Google account first")
 	}
-	rt, _ := doc.Data()["refreshToken"].(string)
+	rt, err := readToken(doc.Data(), "refreshToken")
+	if err != nil {
+		return "", err
+	}
 	if rt == "" {
 		return "", userErr("Connect your Google account first")
 	}
@@ -216,7 +225,7 @@ func gcall(ctx context.Context, tok, method, u string, body any, out any) error 
 }
 
 func (s *server) googleStatus(w http.ResponseWriter, r *http.Request) {
-	uid, err := s.uid(r)
+	uid, err := s.connectionUID(r)
 	if err != nil {
 		http.Error(w, "unauthorized", 401)
 		return
@@ -227,14 +236,14 @@ func (s *server) googleStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) googleDisconnect(w http.ResponseWriter, r *http.Request) {
-	uid, err := s.uid(r)
+	uid, err := s.connectionUID(r)
 	if err != nil {
 		http.Error(w, "unauthorized", 401)
 		return
 	}
 	doc := s.db.Collection("users").Doc(uid).Collection("private").Doc("google")
 	if d, err := doc.Get(r.Context()); err == nil {
-		if rt, _ := d.Data()["refreshToken"].(string); rt != "" {
+		if rt, err := readToken(d.Data(), "refreshToken"); err == nil && rt != "" {
 			http.PostForm("https://oauth2.googleapis.com/revoke", url.Values{"token": {rt}})
 		}
 	}
@@ -245,7 +254,7 @@ func (s *server) googleDisconnect(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) googleToken(w http.ResponseWriter, r *http.Request) {
-	uid, err := s.uid(r)
+	uid, err := s.connectionUID(r)
 	if err != nil {
 		http.Error(w, "unauthorized", 401)
 		return
@@ -265,7 +274,7 @@ type gaProp struct {
 }
 
 func (s *server) googleAssets(w http.ResponseWriter, r *http.Request) {
-	uid, err := s.uid(r)
+	uid, err := s.connectionUID(r)
 	if err != nil {
 		http.Error(w, "unauthorized", 401)
 		return
@@ -365,11 +374,11 @@ type gscRow struct {
 }
 
 type gscData struct {
-	Dates                           []string
-	Clicks, Impr                    []float64
-	CurClicks, CurImpr, CurPos      float64
-	PrevClicks, PrevImpr, PrevPos   float64
-	Queries                         []gscRow
+	Dates                         []string
+	Clicks, Impr                  []float64
+	CurClicks, CurImpr, CurPos    float64
+	PrevClicks, PrevImpr, PrevPos float64
+	Queries                       []gscRow
 }
 
 func isoDay(t time.Time) string { return t.Format("2006-01-02") }
@@ -474,14 +483,14 @@ func ga4Run(ctx context.Context, tok, prop string, dims, mets []string, start, e
 }
 
 type gaData struct {
-	Dates                          []string
-	Sessions                       []float64
-	CurSess, PrevSess              float64
-	CurUsers, PrevUsers            float64
-	CurEng, KeyEvents, PrevKey     float64
-	HasKey                         bool
-	Channels                       []gaRow
-	Pages                          []gaRow
+	Dates                      []string
+	Sessions                   []float64
+	CurSess, PrevSess          float64
+	CurUsers, PrevUsers        float64
+	CurEng, KeyEvents, PrevKey float64
+	HasKey                     bool
+	Channels                   []gaRow
+	Pages                      []gaRow
 }
 
 func (s *server) fetchGA(ctx context.Context, tok, prop string) (*gaData, error) {

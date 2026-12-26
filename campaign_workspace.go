@@ -39,7 +39,7 @@ func (s *server) rgState(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if r.Method == "GET" && q.Get("list") == "1" {
 		list := []map[string]any{}
-		it := col.Select("name", "updatedAt").Documents(ctx)
+		it := col.Select("name", "updatedAt", "offering_id").Documents(ctx)
 		defer it.Stop()
 		for {
 			d, e := it.Next()
@@ -50,7 +50,7 @@ func (s *server) rgState(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "Could not list campaigns. Retry.", 503)
 				return
 			}
-			if flightKey.MatchString(d.Ref.ID) {
+			if flightKey.MatchString(d.Ref.ID) && sv(d.Data(), "offering_id") == selected(ctx).IDs {
 				list = append(list, map[string]any{"id": d.Ref.ID, "name": sv(d.Data(), "name"), "updated": d.Data()["updatedAt"]})
 			}
 		}
@@ -72,6 +72,10 @@ func (s *server) rgState(w http.ResponseWriter, r *http.Request) {
 		}
 		if e != nil {
 			http.Error(w, "Could not load campaign. Retry.", 503)
+			return
+		}
+		if sv(doc.Data(), "offering_id") != selected(ctx).IDs {
+			http.Error(w, "Choose the original offerings to open this campaign.", 409)
 			return
 		}
 		st := json.RawMessage(sv(doc.Data(), "state"))
@@ -96,6 +100,9 @@ func (s *server) rgState(w http.ResponseWriter, r *http.Request) {
 			d, e := tx.Get(ref)
 			var current int64
 			if e == nil {
+				if sv(d.Data(), "offering_id") != selected(ctx).IDs {
+					return conflict
+				}
 				current, _ = d.Data()["revision"].(int64)
 			} else if status.Code(e) != codes.NotFound {
 				return e
@@ -103,7 +110,7 @@ func (s *server) rgState(w http.ResponseWriter, r *http.Request) {
 			if current != in.Revision {
 				return conflict
 			}
-			return tx.Set(ref, map[string]any{"state": string(in.State), "revision": current + 1, "updatedAt": time.Now(), "name": clip(strings.TrimSpace(summary.Brief.Name), 100)})
+			return tx.Set(ref, map[string]any{"offering_id": selected(ctx).IDs, "state": string(in.State), "revision": current + 1, "updatedAt": time.Now(), "name": clip(strings.TrimSpace(summary.Brief.Name), 100)})
 		})
 		if errors.Is(err, conflict) {
 			http.Error(w, conflict.Error(), 409)

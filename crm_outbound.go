@@ -8,14 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html"
 	"io"
-	"log"
-	"net"
 	"net/http"
 	"net/url"
 	"regexp"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -33,50 +29,7 @@ func hid(parts ...string) string {
 	return hex.EncodeToString(h[:])[:20]
 }
 
-var (
-	reEmailFind = regexp.MustCompile(`[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9\-]+(?:\.[a-zA-Z0-9\-]+)*\.[a-zA-Z]{2,}`)
-	rePhoneTel  = regexp.MustCompile(`tel:([+0-9 ()\-.]{7,22})`)
-	rePhoneTxt  = regexp.MustCompile(`\+\d[\d\s().\-]{8,16}\d`)
-	reLinkedIn  = regexp.MustCompile(`https?://(?:[a-z]{2,3}\.)?linkedin\.com/(?:in|company)/[A-Za-z0-9_%\-]+`)
-)
-
-var junkMail = []string{"example.", "sentry", "wixpress", "domain.com", "yourname", "your@", "email@", "user@", "name@", "noreply", "no-reply", "donotreply", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".css", ".js", "@2x"}
-var genericLocal = map[string]bool{"info": true, "contact": true, "hello": true, "sales": true, "support": true, "office": true, "admin": true, "enquiries": true, "enquiry": true, "mail": true, "team": true, "hi": true}
-
-func junkEmail(e string) bool {
-	e = strings.ToLower(e)
-	for _, j := range junkMail {
-		if strings.Contains(e, j) {
-			return true
-		}
-	}
-	return false
-}
-
-var mxMu sync.Mutex
-var mxCache = map[string]bool{}
-
-// hasMX is a free check that a domain can receive email at all.
-func hasMX(domain string) bool {
-	domain = strings.ToLower(strings.TrimSpace(domain))
-	if domain == "" {
-		return false
-	}
-	mxMu.Lock()
-	v, ok := mxCache[domain]
-	mxMu.Unlock()
-	if ok {
-		return v
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-	defer cancel()
-	mx, err := net.DefaultResolver.LookupMX(ctx, domain)
-	res := err == nil && len(mx) > 0
-	mxMu.Lock()
-	mxCache[domain] = res
-	mxMu.Unlock()
-	return res
-}
+var reEmailFind = regexp.MustCompile(`[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9\-]+(?:\.[a-zA-Z0-9\-]+)*\.[a-zA-Z]{2,}`)
 
 type prospect struct {
 	Name, Title, Company, Domain, Email, EmailStatus, Phone, LinkedIn, Location, Industry, Size, Source string
@@ -116,8 +69,14 @@ type obSettings struct {
 	Tz                                         int
 }
 
-func obOf(ws map[string]any) obSettings {
-	m, _ := ws["outbound"].(map[string]any)
+func outboundKey(cid string) string {
+	if cid == "" {
+		return "outbound"
+	}
+	return "outbound_" + cid
+}
+func obOf(ws map[string]any, cid string) obSettings {
+	m, _ := ws[outboundKey(cid)].(map[string]any)
 	return obSettings{Offer: sv(m, "offer"), FromName: sv(m, "fromName"), Company: sv(m, "company"), Address: firstNonEmptyStr(sv(m, "address"), env("COMPANY_ADDRESS")),
 		ReplyTo: firstNonEmptyStr(sv(m, "replyTo"), env("REPLY_TO")), Tz: int(nv(m, "tz"))}
 }
@@ -150,7 +109,7 @@ func (s *server) crmObSettings(w http.ResponseWriter, r *http.Request) {
 		if in.Tz < -12 || in.Tz > 14 {
 			in.Tz = 0
 		}
-		_, err := s.crmWS(c.wid).Set(c.ctx, map[string]any{"outbound": map[string]any{"offer": ctext(in.Offer, 1500), "fromName": clip(in.FromName, 80), "company": clip(in.Company, 120), "address": clip(in.Address, 200), "replyTo": clip(in.ReplyTo, 160), "tz": in.Tz}}, firestoreMerge())
+		_, err := s.crmWS(c.wid).Set(c.ctx, map[string]any{outboundKey(c.cid): map[string]any{"offer": ctext(in.Offer, 1500), "fromName": clip(in.FromName, 80), "company": clip(in.Company, 120), "address": clip(in.Address, 200), "replyTo": clip(in.ReplyTo, 160), "tz": in.Tz}}, firestoreMerge())
 		if err != nil {
 			http.Error(w, "Could not save.", 500)
 			return
@@ -158,15 +117,22 @@ func (s *server) crmObSettings(w http.ResponseWriter, r *http.Request) {
 		jsonOut(w, map[string]bool{"ok": true})
 		return
 	}
-	secret := sv(c.ws, "inboundSecret")
+	secret, err := readToken(c.ws, "inboundSecret")
+	if err != nil {
+		http.Error(w, "Cannot read webhook", 500)
+		return
+	}
 	if secret == "" {
 		secret = randHex(12)
-		s.crmWS(c.wid).Set(c.ctx, map[string]any{"inboundSecret": secret}, firestoreMerge())
+		if err := s.saveHook(c.ctx, c.wid, "inboundSecret", secret); err != nil {
+			http.Error(w, "Cannot save webhook", 500)
+			return
+		}
 	}
-	o := obOf(c.ws)
+	o := obOf(c.ws, c.cid)
 	jsonOut(w, map[string]any{
 		"offer": o.Offer, "fromName": o.FromName, "company": o.Company, "address": o.Address, "replyTo": o.ReplyTo, "tz": o.Tz,
-		"inboundUrl": baseURL(r) + "/api/crm/inbound/" + c.wid + "/" + secret,
+		"inboundUrl": baseURL(r) + "/api/crm/inbound/" + c.wid + "/" + secret + ifs(c.cid != "", "?c="+c.cid, ""),
 		"mailReady":  mailConfigured(), "smtp": smtpReady(), "baseUrl": env("BASE_URL") != "",
 		"apollo": env("APOLLO_API_KEY") != "", "hunter": env("HUNTER_API_KEY") != "", "ai": aiReady(),
 	})
@@ -263,17 +229,19 @@ func (s *server) apolloSearch(ctx context.Context, q prospectQ) ([]prospect, err
 	}
 	type enr struct {
 		Person struct {
-			First        string `json:"first_name"`
-			Last         string `json:"last_name"`
-			Name         string `json:"name"`
-			Email        string `json:"email"`
-			EmailStatus  string `json:"email_status"`
-			Title        string `json:"title"`
-			Linkedin     string `json:"linkedin_url"`
-			City         string `json:"city"`
-			State        string `json:"state"`
-			Country      string `json:"country"`
-			Phones       []struct{ SanitizedNumber string `json:"sanitized_number"` } `json:"phone_numbers"`
+			First       string `json:"first_name"`
+			Last        string `json:"last_name"`
+			Name        string `json:"name"`
+			Email       string `json:"email"`
+			EmailStatus string `json:"email_status"`
+			Title       string `json:"title"`
+			Linkedin    string `json:"linkedin_url"`
+			City        string `json:"city"`
+			State       string `json:"state"`
+			Country     string `json:"country"`
+			Phones      []struct {
+				SanitizedNumber string `json:"sanitized_number"`
+			} `json:"phone_numbers"`
 			Organization struct {
 				Name     string  `json:"name"`
 				Website  string  `json:"website_url"`
@@ -327,317 +295,6 @@ func (s *server) apolloSearch(ctx context.Context, q prospectQ) ([]prospect, err
 	return rows, nil
 }
 
-func (s *server) hunterDomain(ctx context.Context, domain string, titles []string, limit int) ([]prospect, string, error) {
-	var res struct {
-		Data struct {
-			Organization string `json:"organization"`
-			Emails       []struct {
-				Value      string `json:"value"`
-				First      string `json:"first_name"`
-				Last       string `json:"last_name"`
-				Position   string `json:"position"`
-				Confidence int    `json:"confidence"`
-				Phone      string `json:"phone_number"`
-				Linkedin   string `json:"linkedin"`
-				Ver        struct {
-					Status string `json:"status"`
-				} `json:"verification"`
-			} `json:"emails"`
-		} `json:"data"`
-	}
-	u := "https://api.hunter.io/v2/domain-search?domain=" + url.QueryEscape(domain) + "&limit=10&api_key=" + url.QueryEscape(env("HUNTER_API_KEY"))
-	if _, err := httpJSON(ctx, "GET", u, nil, nil, &res); err != nil {
-		if strings.Contains(err.Error(), "401") || strings.Contains(err.Error(), "403") || strings.Contains(err.Error(), "429") {
-			return nil, "", errors.New("Hunter refused the request (key invalid or monthly credits used up)")
-		}
-		return nil, "", err
-	}
-	type sc struct {
-		p prospect
-		n int
-	}
-	var all []sc
-	for _, e := range res.Data.Emails {
-		pr := prospect{Name: strings.TrimSpace(e.First + " " + e.Last), Title: e.Position, Company: res.Data.Organization, Domain: domain, Email: e.Value, Phone: e.Phone, LinkedIn: e.Linkedin, Source: "hunter",
-			EmailStatus: firstNonEmptyStr(ifs(e.Ver.Status == "valid", "verified", e.Ver.Status), fmt.Sprintf("confidence %d%%", e.Confidence))}
-		n := e.Confidence
-		low := strings.ToLower(e.Position)
-		for _, t := range titles {
-			for _, w := range strings.Fields(strings.ToLower(t)) {
-				if len(w) > 2 && strings.Contains(low, w) {
-					n += 100
-				}
-			}
-		}
-		if pr.Name == "" {
-			n -= 50
-			pr.Name = "Team inbox"
-		}
-		all = append(all, sc{pr, n})
-	}
-	sort.SliceStable(all, func(i, j int) bool { return all[i].n > all[j].n })
-	var out []prospect
-	for i, x := range all {
-		if i >= limit {
-			break
-		}
-		out = append(out, x.p)
-	}
-	return out, res.Data.Organization, nil
-}
-
-// groundedJSON asks Gemini with live Google Search, trying several models, then without search.
-func (s *server) groundedJSON(ctx context.Context, prompt string) (string, bool, error) {
-	if !aiReady() {
-		return "", false, errors.New("AI is not set up (add a Gemini key, or Groq, Cerebras, OpenRouter, Mistral, Claude, Grok or OpenAI)")
-	}
-	var models []string
-	for _, m := range []string{env("GEMINI_SEARCH_MODEL"), geminiModel(), "gemini-2.5-flash", "gemini-2.5-flash-lite"} {
-		dup := m == ""
-		for _, x := range models {
-			dup = dup || x == m
-		}
-		if !dup {
-			models = append(models, m)
-		}
-	}
-	if env("GEMINI_API_KEY") == "" { // live Google Search grounding is Gemini-only; other providers answer without it
-		models = nil
-	}
-	cctx, cancel := context.WithTimeout(ctx, 40*time.Second)
-	defer cancel()
-	for _, m := range models {
-		if txt, err := s.geminiSearch(cctx, m, prompt); err == nil {
-			return txt, true, nil
-		} else {
-			log.Println("grounded search with", m, "failed:", err)
-		}
-		if cctx.Err() != nil {
-			break
-		}
-	}
-	cc, c2 := context.WithTimeout(ctx, 30*time.Second)
-	defer c2()
-	txt, err := s.gemini(cc, strings.Replace(prompt, "Use Google Search. ", "", 1))
-	if err != nil {
-		if errors.Is(err, errRate) {
-			return "", false, errors.New("The AI is busy right now (limit reached). Wait a minute and try again.")
-		}
-		return "", false, err
-	}
-	return txt, false, nil
-}
-
-type webCo struct {
-	Name, Domain, Industry, Size, Location string
-	People                                 []struct{ Name, Title, Linkedin string }
-}
-
-func (s *server) aiCompanies(ctx context.Context, q prospectQ) ([]webCo, bool, error) {
-	n := q.Count
-	if n > 12 {
-		n = 12
-	}
-	prompt := fmt.Sprintf(`Use Google Search. Find %d real companies that match this ideal customer profile.
-Industry: %s
-Company size (employees, may be empty): %s
-Location: %s
-Extra keywords: %s
-Decision makers wanted (job titles): %s
-
-For each company give its official website domain and up to 2 decision makers whose name and title are publicly listed (company website, public LinkedIn page, press or news). Never invent a person or a domain: if you did not see a person, leave "people" empty. Only include companies that have their own website.
-Return JSON only: {"companies":[{"name":"","domain":"example.com","industry":"","size":"","location":"","people":[{"name":"","title":"","linkedin":""}]}]}`,
-		n, clip(q.Industry, 100), clip(q.Size, 30), clip(q.Location, 100), clip(q.Keywords, 150), strings.Join(q.Titles, ", "))
-	txt, live, err := s.groundedJSON(ctx, prompt)
-	if err != nil {
-		return nil, false, err
-	}
-	var res struct {
-		Companies []struct {
-			Name     string `json:"name"`
-			Domain   string `json:"domain"`
-			Industry string `json:"industry"`
-			Size     string `json:"size"`
-			Location string `json:"location"`
-			People   []struct {
-				Name     string `json:"name"`
-				Title    string `json:"title"`
-				Linkedin string `json:"linkedin"`
-			} `json:"people"`
-		} `json:"companies"`
-	}
-	if err := json.Unmarshal([]byte(cleanJSON(txt)), &res); err != nil {
-		return nil, live, errors.New("The AI answer could not be read. Try again.")
-	}
-	var out []webCo
-	seen := map[string]bool{}
-	for _, c := range res.Companies {
-		d := cleanDomain(c.Domain)
-		if d == "" || seen[d] {
-			continue
-		}
-		seen[d] = true
-		wc := webCo{Name: c.Name, Domain: d, Industry: c.Industry, Size: c.Size, Location: c.Location}
-		for _, p := range c.People {
-			if strings.TrimSpace(p.Name) != "" {
-				wc.People = append(wc.People, struct{ Name, Title, Linkedin string }{p.Name, p.Title, p.Linkedin})
-			}
-		}
-		out = append(out, wc)
-	}
-	return out, live, nil
-}
-
-type siteInfo struct {
-	emails   []string
-	phone    string
-	linkedin string
-	about    string
-}
-
-// crawlSite reads the public contact pages of a company site for emails, phones and LinkedIn links.
-func crawlSite(ctx context.Context, domain string) siteInfo {
-	var si siteInfo
-	seen := map[string]bool{}
-	for _, p := range []string{"", "/contact", "/contact-us", "/about", "/about-us", "/team"} {
-		if ctx.Err() != nil {
-			break
-		}
-		pc, cancel := context.WithTimeout(ctx, 9*time.Second)
-		f, err := fetch(pc, "https://"+domain+p, 600<<10)
-		cancel()
-		if err != nil || f.status >= 400 {
-			continue
-		}
-		doc := html.UnescapeString(string(f.body))
-		doc = strings.NewReplacer(" [at] ", "@", "[at]", "@", "(at)", "@", " (at) ", "@", "&#64;", "@").Replace(doc)
-		if p == "" {
-			si.about = firstNonEmptyStr(meta(doc, "description"), "")
-		}
-		for _, e := range reEmailFind.FindAllString(doc, 40) {
-			e = strings.ToLower(strings.Trim(e, ".,;:"))
-			if !junkEmail(e) && !seen[e] {
-				seen[e] = true
-				si.emails = append(si.emails, e)
-			}
-		}
-		if si.phone == "" {
-			if m := rePhoneTel.FindStringSubmatch(doc); m != nil {
-				si.phone = strings.TrimSpace(m[1])
-			} else if m := rePhoneTxt.FindString(pageText(doc, 20000)); m != "" {
-				si.phone = strings.TrimSpace(m)
-			}
-		}
-		if si.linkedin == "" {
-			si.linkedin = reLinkedIn.FindString(doc)
-		}
-		if len(si.emails) >= 4 && si.phone != "" && p != "" {
-			break
-		}
-	}
-	// prefer addresses on the company's own domain
-	sort.SliceStable(si.emails, func(i, j int) bool {
-		return strings.HasSuffix(si.emails[i], "@"+domain) && !strings.HasSuffix(si.emails[j], "@"+domain)
-	})
-	return si
-}
-
-func personalMatch(name string, emails []string) string {
-	parts := strings.Fields(strings.ToLower(name))
-	if len(parts) == 0 {
-		return ""
-	}
-	f, l := parts[0], parts[len(parts)-1]
-	for _, e := range emails {
-		lp := e[:strings.Index(e, "@")]
-		if strings.Contains(lp, f) || (len(parts) > 1 && (strings.Contains(lp, l) || lp == f[:1]+l)) {
-			return e
-		}
-	}
-	return ""
-}
-
-func (s *server) webProspects(ctx context.Context, q prospectQ, notes *[]string) ([]prospect, error) {
-	cos, live, err := s.aiCompanies(ctx, q)
-	if err != nil {
-		return nil, err
-	}
-	if !live {
-		*notes = append(*notes, "Live web search was not available, so the AI used its own knowledge; every website is still opened and checked.")
-	}
-	useHunter := env("HUNTER_API_KEY") != ""
-	rows := make([][]prospect, len(cos))
-	var wg sync.WaitGroup
-	sem := make(chan struct{}, 4)
-	cctx, cancel := context.WithTimeout(ctx, 60*time.Second)
-	defer cancel()
-	for i, co := range cos {
-		wg.Add(1)
-		go func(i int, co webCo) {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			si := crawlSite(cctx, co.Domain)
-			base := prospect{Company: co.Name, Domain: co.Domain, Industry: co.Industry, Size: co.Size, Location: co.Location, Phone: si.phone, Source: "ai_web"}
-			var list []prospect
-			if useHunter {
-				if hp, org, e := s.hunterDomain(cctx, co.Domain, q.Titles, 3); e == nil {
-					for _, p := range hp {
-						p.Industry, p.Size, p.Location = base.Industry, base.Size, base.Location
-						p.Company = firstNonEmptyStr(p.Company, org, co.Name)
-						p.Phone = firstNonEmptyStr(p.Phone, si.phone)
-						p.Source = "ai_web+hunter"
-						list = append(list, p)
-					}
-				}
-			}
-			if len(list) == 0 {
-				used := map[string]bool{}
-				for _, pe := range co.People {
-					p := base
-					p.Name, p.Title, p.LinkedIn = pe.Name, pe.Title, pe.Linkedin
-					if m := personalMatch(pe.Name, si.emails); m != "" {
-						p.Email, p.EmailStatus = m, "found on website"
-						used[m] = true
-					}
-					list = append(list, p)
-				}
-				var gen string
-				for _, e := range si.emails {
-					if !used[e] && (gen == "" || genericLocal[e[:strings.Index(e, "@")]]) && strings.HasSuffix(e, "@"+co.Domain) {
-						gen = e
-					}
-				}
-				if gen == "" && len(si.emails) > 0 && !used[si.emails[0]] {
-					gen = si.emails[0]
-				}
-				if len(list) == 0 || (gen != "" && len(list) < 3) {
-					p := base
-					p.Name, p.LinkedIn = "Team inbox ("+co.Name+")", si.linkedin
-					if gen != "" {
-						p.Email, p.EmailStatus = gen, "found on website (general inbox)"
-					}
-					if len(list) == 0 || gen != "" {
-						list = append(list, p)
-					}
-				}
-			}
-			for k := range list {
-				if list[k].Email != "" && !hasMX(co.Domain) {
-					list[k].EmailStatus = "domain cannot receive mail"
-				}
-			}
-			rows[i] = list
-		}(i, co)
-	}
-	wg.Wait()
-	var out []prospect
-	for _, r := range rows {
-		out = append(out, r...)
-	}
-	return out, nil
-}
-
 // ---------------------------------------------------------------- handlers
 
 func (s *server) crmProspectSearch(w http.ResponseWriter, r *http.Request) {
@@ -687,29 +344,19 @@ func (s *server) crmProspectSearch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	mode := q.Mode
-	if mode == "" || mode == "auto" {
-		mode = ifs(env("APOLLO_API_KEY") != "", "apollo", "web")
+	if q.Mode != "" && q.Mode != "auto" && q.Mode != "apollo" {
+		http.Error(w, "Only authorized Apollo search is supported.", 400)
+		return
 	}
+	if env("APOLLO_API_KEY") == "" {
+		http.Error(w, "Connect Apollo to search for prospects.", 400)
+		return
+	}
+	mode := "apollo"
+	notes := []string{}
 	ctx, cancel := context.WithTimeout(c.ctx, 110*time.Second)
 	defer cancel()
-	notes := []string{}
-	var rows []prospect
-	var err error
-	switch mode {
-	case "apollo":
-		if env("APOLLO_API_KEY") == "" {
-			http.Error(w, "Add APOLLO_API_KEY in Admin first, or use the free AI web search.", 400)
-			return
-		}
-		rows, err = s.apolloSearch(ctx, q)
-	default:
-		mode = "web"
-		rows, err = s.webProspects(ctx, q, &notes)
-		if env("HUNTER_API_KEY") == "" {
-			notes = append(notes, "Emails come from each company's public website. Add a Hunter key in Admin to find more named, verified emails.")
-		}
-	}
+	rows, err := s.apolloSearch(ctx, q)
 	if err != nil {
 		http.Error(w, err.Error(), 502)
 		return
@@ -725,7 +372,7 @@ func (s *server) crmProspectSearch(w http.ResponseWriter, r *http.Request) {
 			noMail++
 			p.EmailStatus = "no email found"
 		}
-		ref := col.Doc(p.id())
+		ref := col.Doc(campaignOwner(p.id(), c.cid))
 		if _, e := ref.Create(c.ctx, c.tag(p.doc(c.uid))); e != nil {
 			dup++
 		} else {
@@ -733,7 +380,7 @@ func (s *server) crmProspectSearch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if noMail > 0 {
-		notes = append(notes, fmt.Sprintf("%d people have no email yet. Use Find email on them (needs the company website) or add a Hunter or Apollo key.", noMail))
+		notes = append(notes, fmt.Sprintf("%d people have no email yet. Use Hunter with a name and company domain to look them up.", noMail))
 	}
 	jsonOut(w, map[string]any{"added": added, "duplicates": dup, "found": len(rows), "mode": mode, "notes": notes})
 }
@@ -763,8 +410,6 @@ func (s *server) crmProspects(w http.ResponseWriter, r *http.Request) {
 	}
 	jsonOut(w, map[string]any{"items": out})
 }
-
-var guessPats = []string{"{f}.{l}", "{f}", "{f}{l}", "{fi}{l}", "{f}{li}", "{f}_{l}"}
 
 func (s *server) crmProspectLookup(w http.ResponseWriter, r *http.Request) {
 	c := s.crmNeed(w, r)
@@ -810,34 +455,19 @@ func (s *server) crmProspectLookup(w http.ResponseWriter, r *http.Request) {
 		if _, err := httpJSON(ctx, "GET", u, nil, nil, &res); err == nil && res.Data.Email != "" {
 			cands = append(cands, cand{res.Data.Email, firstNonEmptyStr(ifs(res.Data.Ver.Status == "valid", "verified", res.Data.Ver.Status), fmt.Sprintf("confidence %d%%", res.Data.Score))})
 		} else if err != nil {
-			note = "Hunter could not answer (" + trunc(err.Error(), 80) + "). Showing pattern guesses."
+			note = "Hunter could not complete the lookup."
 		}
+	} else {
+		http.Error(w, "Connect Hunter to look up email addresses.", 400)
+		return
 	}
-	if len(cands) == 0 {
-		f, l := parts[0], parts[len(parts)-1]
-		if len(parts) == 1 {
-			l = ""
-		}
-		mx := hasMX(dom)
-		seen := map[string]bool{}
-		for _, p := range guessPats {
-			if l == "" && strings.Contains(p, "{l}") {
-				continue
-			}
-			e := strings.NewReplacer("{f}", f, "{l}", l, "{fi}", f[:1], "{li}", ifs(l != "", l[:1], "")).Replace(p) + "@" + dom
-			if !seen[e] && reEmailOK.MatchString(e) {
-				seen[e] = true
-				cands = append(cands, cand{e, ifs(mx, "guess (domain accepts mail)", "guess (domain has no mail server)")})
-			}
-		}
-		if note == "" {
-			note = "These are pattern guesses, not confirmed addresses. Add a Hunter key to get verified ones."
-		}
+	if len(cands) == 0 && note == "" {
+		note = "Hunter found no address."
 	}
 	saved := false
 	if in.Save && len(cands) > 0 {
-		p := prospect{Name: clip(in.Name, 120), Title: in.Title, Company: firstNonEmptyStr(in.Company, dom), Domain: dom, Email: cands[0].Email, EmailStatus: cands[0].Status, Source: "lookup"}
-		if _, err := s.crmWS(c.wid).Collection("prospects").Doc(p.id()).Create(c.ctx, c.tag(p.doc(c.uid))); err == nil {
+		p := prospect{Name: clip(in.Name, 120), Title: in.Title, Company: firstNonEmptyStr(in.Company, dom), Domain: dom, Email: cands[0].Email, EmailStatus: cands[0].Status, Source: "hunter"}
+		if _, err := s.crmWS(c.wid).Collection("prospects").Doc(campaignOwner(p.id(), c.cid)).Create(c.ctx, c.tag(p.doc(c.uid))); err == nil {
 			saved = true
 		}
 	}
@@ -877,14 +507,14 @@ func (s *server) crmProspectPromote(w http.ResponseWriter, r *http.Request) {
 	leadIDs := []string{}
 	for _, id := range in.IDs {
 		d, err := col.Doc(id).Get(c.ctx)
-		if err != nil {
+		if err != nil || !c.inCo(d.Data()) {
 			continue
 		}
 		x := d.Data()
 		f := map[string]any{"name": firstNonEmptyStr(sv(x, "name"), sv(x, "email")), "company": sv(x, "company"), "email": sv(x, "email"), "phone": sv(x, "phone"),
 			"title": sv(x, "title"), "source": "outbound", "ownerUid": owner, "tags": []string{"outbound"}, "country": "", "city": sv(x, "location")}
 		notes := []string{}
-		for _, k := range [][2]string{{"domain", "Website"}, {"linkedin", "LinkedIn"}, {"industry", "Industry"}, {"size", "Size"}, {"emailStatus", "Email status"}} {
+		for _, k := range [][2]string{{"source", "Prospect source"}, {"domain", "Website"}, {"linkedin", "LinkedIn"}, {"industry", "Industry"}, {"size", "Size"}, {"emailStatus", "Email status"}} {
 			if v := sv(x, k[0]); v != "" {
 				notes = append(notes, k[1]+": "+v)
 			}
@@ -926,6 +556,9 @@ func (s *server) crmProspectDelete(w http.ResponseWriter, r *http.Request) {
 		if i >= 500 || id == "" || strings.Contains(id, "/") {
 			continue
 		}
+		if !c.ownsRecord("prospects", id) {
+			continue
+		}
 		if _, err := s.crmWS(c.wid).Collection("prospects").Doc(id).Delete(c.ctx); err == nil {
 			n++
 		}
@@ -961,6 +594,10 @@ func (s *server) crmProspectEdit(w http.ResponseWriter, r *http.Request) {
 	if em != "" {
 		up["emailStatus"] = "entered by hand"
 	}
+	if !c.ownsRecord("prospects", in.ID) {
+		http.Error(w, "Not found", 404)
+		return
+	}
 	if _, err := s.crmWS(c.wid).Collection("prospects").Doc(in.ID).Set(c.ctx, up, firestoreMerge()); err != nil {
 		http.Error(w, "Could not save.", 500)
 		return
@@ -968,7 +605,7 @@ func (s *server) crmProspectEdit(w http.ResponseWriter, r *http.Request) {
 	jsonOut(w, map[string]bool{"ok": true})
 }
 
-// crmFindEmail tries to find a missing email for a staged prospect by reading its company website.
+// crmFindEmail tries to find a missing email for a staged prospect using Hunter.
 func (s *server) crmProspectFind(w http.ResponseWriter, r *http.Request) {
 	c := s.crmNeed(w, r)
 	if c == nil {
@@ -984,7 +621,7 @@ func (s *server) crmProspectFind(w http.ResponseWriter, r *http.Request) {
 	}
 	ref := s.crmWS(c.wid).Collection("prospects").Doc(in.ID)
 	d, err := ref.Get(c.ctx)
-	if err != nil {
+	if err != nil || !c.inCo(d.Data()) {
 		http.Error(w, "Not found", 404)
 		return
 	}
@@ -997,7 +634,11 @@ func (s *server) crmProspectFind(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(c.ctx, 45*time.Second)
 	defer cancel()
 	email, status := "", ""
-	if env("HUNTER_API_KEY") != "" && sv(x, "name") != "" && !strings.HasPrefix(sv(x, "name"), "Team inbox") {
+	if env("HUNTER_API_KEY") == "" {
+		http.Error(w, "Connect Hunter to look up email addresses.", 400)
+		return
+	}
+	if sv(x, "name") != "" && !strings.HasPrefix(sv(x, "name"), "Team inbox") {
 		var res struct {
 			Data struct {
 				Email string `json:"email"`
@@ -1007,17 +648,6 @@ func (s *server) crmProspectFind(w http.ResponseWriter, r *http.Request) {
 		u := "https://api.hunter.io/v2/email-finder?domain=" + url.QueryEscape(dom) + "&full_name=" + url.QueryEscape(sv(x, "name")) + "&api_key=" + url.QueryEscape(env("HUNTER_API_KEY"))
 		if _, e := httpJSON(ctx, "GET", u, nil, nil, &res); e == nil && res.Data.Email != "" {
 			email, status = res.Data.Email, fmt.Sprintf("confidence %d%%", res.Data.Score)
-		}
-	}
-	if email == "" {
-		si := crawlSite(ctx, dom)
-		if m := personalMatch(sv(x, "name"), si.emails); m != "" {
-			email, status = m, "found on website"
-		} else if len(si.emails) > 0 {
-			email, status = si.emails[0], "found on website (general inbox)"
-		}
-		if si.phone != "" && sv(x, "phone") == "" {
-			ref.Set(c.ctx, map[string]any{"phone": si.phone}, firestoreMerge())
 		}
 	}
 	if email == "" {
@@ -1062,22 +692,14 @@ func (s *server) crmOutreachDraft(w http.ResponseWriter, r *http.Request) {
 			in.Name, in.Title, in.Company, in.Notes = firstNonEmptyStr(in.Name, sv(x, "name")), firstNonEmptyStr(in.Title, sv(x, "title")), firstNonEmptyStr(in.Company, sv(x, "company")), firstNonEmptyStr(in.Notes, sv(x, "notes"))
 		}
 	}
-	o := obOf(c.ws)
+	o := obOf(c.ws, c.cid)
 	offer := firstNonEmptyStr(clip(in.Offer, 800), o.Offer)
 	if offer == "" {
 		http.Error(w, "Describe what you sell first (Outbound > Settings > What you offer).", 400)
 		return
 	}
-	site := ""
-	if d := cleanDomain(in.Domain); d != "" && !in.Template {
-		pc, cancel := context.WithTimeout(c.ctx, 10*time.Second)
-		if f, err := fetch(pc, "https://"+d, 400<<10); err == nil && f.status < 400 {
-			site = trunc(meta(string(f.body), "description")+" "+pageText(string(f.body), 500), 700)
-		}
-		cancel()
-	}
 	sender := firstNonEmptyStr(o.FromName, "the sender")
-	who := fmt.Sprintf("Recipient: %s, %s at %s. Notes: %s. Their website says: %s", clip(in.Name, 80), clip(in.Title, 80), clip(in.Company, 80), ctext(in.Notes, 500), site)
+	who := fmt.Sprintf("Recipient: %s, %s at %s. Notes: %s", clip(in.Name, 80), clip(in.Title, 80), clip(in.Company, 80), ctext(in.Notes, 500))
 	if in.Template {
 		who = "Write a reusable TEMPLATE. Use the placeholders {{first_name}}, {{company}} and {{title}} where the recipient's details belong, and sign as {{sender}}. Do not invent facts about the recipient."
 	}

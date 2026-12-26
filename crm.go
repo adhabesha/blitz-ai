@@ -1,9 +1,9 @@
 package main
 
 import (
-	"errors"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"sort"
 	"strings"
@@ -23,6 +23,7 @@ var crmModules = []string{"leads", "deals", "contacts", "companies", "tasks", "r
 
 // v view, c create, e edit, d delete, x import/export
 var crmPerms = map[string]map[string]string{
+	"agent":     {"leads": "vce", "contacts": "vce", "tasks": "vce", "deals": "v"},
 	"owner":     {"leads": "vcedx", "deals": "vcedx", "contacts": "vcedx", "companies": "vcedx", "tasks": "vcedx", "reports": "vx", "team": "vcedx", "integrations": "vced"},
 	"admin":     {"leads": "vcedx", "deals": "vcedx", "contacts": "vcedx", "companies": "vcedx", "tasks": "vcedx", "reports": "vx", "team": "vced", "integrations": "vced"},
 	"manager":   {"leads": "vcedx", "deals": "vcedx", "contacts": "vcedx", "companies": "vcedx", "tasks": "vcedx", "reports": "vx", "team": "v"},
@@ -31,8 +32,8 @@ var crmPerms = map[string]map[string]string{
 	"support":   {"leads": "v", "deals": "v", "contacts": "vce", "companies": "vce", "tasks": "vce"},
 	"viewer":    {"leads": "v", "deals": "v", "contacts": "v", "companies": "v", "tasks": "v", "reports": "v"},
 }
-var crmRank = map[string]int{"owner": 7, "admin": 6, "manager": 5, "marketing": 4, "sales": 3, "support": 2, "viewer": 1}
-var crmDefScope = map[string]string{"owner": "all", "admin": "all", "manager": "dept", "marketing": "all", "sales": "own", "support": "own", "viewer": "all"}
+var crmRank = map[string]int{"owner": 7, "admin": 6, "manager": 5, "marketing": 4, "agent": 3, "sales": 3, "support": 2, "viewer": 1}
+var crmDefScope = map[string]string{"owner": "all", "admin": "all", "manager": "dept", "marketing": "all", "agent": "own", "sales": "own", "support": "own", "viewer": "all"}
 
 var crmLeadStatus = []string{"new", "contacted", "qualified", "unqualified", "converted"}
 var crmDealStage = []string{"new", "qualified", "proposal", "negotiation", "won", "lost"}
@@ -117,7 +118,6 @@ type crmReq struct {
 	ws       map[string]any
 	deptSet  map[string]bool // lazily built: uids visible through my department
 	cid      string          // active company ("" = every company)
-	cmain    bool            // the active company is the main one: it also owns records created before companies existed
 }
 
 func (s *server) crmAuth(r *http.Request) (*crmReq, error) {
@@ -134,11 +134,26 @@ func (s *server) crmAuth(r *http.Request) (*crmReq, error) {
 	c.email = strings.ToLower(strings.TrimSpace(c.email))
 	c.verified, _ = t.Claims["email_verified"].(bool)
 	if h := strings.TrimSpace(r.Header.Get("X-Company")); h != "" {
-		info, ok := s.companyInfo(r.Context(), t.UID, h)
-		if !ok {
+		if !reCID.MatchString(h) {
 			return nil, errors.New("unknown company")
 		}
-		c.cid, c.cmain = h, info.UseMain
+		info, ok := s.companyInfo(r.Context(), t.UID, h)
+		if !ok {
+			wid := s.userWID(c.ctx, c.uid)
+			if wid == "" || s.workspaceRole(c.ctx, wid, c.uid) != "agent" {
+				return nil, errors.New("unknown company")
+			}
+			doc, err := s.crmWS(wid).Collection("brands").Doc(h).Get(c.ctx)
+			if err != nil {
+				return nil, errors.New("unknown company")
+			}
+			info.data = doc.Data()
+		}
+		if err := selectOfferings(r, info.data); err != nil {
+			return nil, err
+		}
+		c.ctx = r.Context()
+		c.cid = h
 	}
 	if fb, ok := t.Claims["firebase"].(map[string]any); ok {
 		if p, _ := fb["sign_in_provider"].(string); p == "google.com" {
@@ -167,7 +182,7 @@ func (c *crmReq) load() (state string, err error) {
 				if i := strings.Index(name, "@"); i > 0 {
 					name = name[:i]
 				}
-				mem := map[string]any{"uid": c.uid, "email": c.email, "name": name, "role": sv(x, "role"), "dept": sv(x, "dept"), "scope": sv(x, "scope"), "status": "active", "joinedAt": time.Now()}
+				mem := map[string]any{"uid": c.uid, "email": c.email, "name": name, "role": sv(x, "role"), "agentCompany": sv(x, "agentCompany"), "dept": sv(x, "dept"), "scope": sv(x, "scope"), "status": "active", "joinedAt": time.Now()}
 				if _, e := c.s.crmWS(wid).Collection("members").Doc(c.uid).Set(c.ctx, mem); e != nil {
 					return "", e
 				}
@@ -189,6 +204,13 @@ func (c *crmReq) load() (state string, err error) {
 		return "disabled", nil
 	}
 	c.role = sv(c.m, "role")
+	if c.role == "agent" {
+		assigned := sv(c.m, "agentCompany")
+		if c.cid != "" && c.cid != assigned {
+			return "disabled", nil
+		}
+		c.cid = assigned
+	}
 	if crmPerms[c.role] == nil {
 		c.role = "viewer"
 	}
@@ -321,6 +343,9 @@ func (c *crmReq) deptUIDs() map[string]bool {
 }
 
 func (c *crmReq) sees(e string, d map[string]any) bool {
+	if !c.inCo(d) {
+		return false
+	}
 	if c.scope == "all" {
 		return true
 	}
@@ -337,23 +362,37 @@ func (c *crmReq) sees(e string, d map[string]any) bool {
 // ---------------------------------------------------------------- records
 
 func (c *crmReq) list(e string) []map[string]any {
+	rows, _ := c.readRecords(e, crmMaxRecords)
+	return rows
+}
+
+func (c *crmReq) readRecords(e string, limit int) ([]map[string]any, error) {
 	col := c.s.crmWS(c.wid).Collection(e)
-	var it *firestore.DocumentIterator
+	query := col.Query
 	if c.scope == "own" && e != "leads" {
-		it = col.Where(crmEnt[e].ownerKey, "==", c.uid).Limit(crmMaxRecords).Documents(c.ctx)
-	} else {
-		it = col.OrderBy("createdAt", firestore.Desc).Limit(crmMaxRecords).Documents(c.ctx)
+		query = col.Where(crmEnt[e].ownerKey, "==", c.uid)
+	} else if limit > 0 {
+		query = col.OrderBy("createdAt", firestore.Desc)
 	}
+	if limit > 0 {
+		query = query.Limit(limit)
+	} else if c.cid != "" && c.scope != "own" {
+		query = query.Where("cid", "==", c.cid)
+	}
+	it := query.Documents(c.ctx)
 	defer it.Stop()
 	out := []map[string]any{}
 	for {
 		d, err := it.Next()
-		if err == iterator.Done || err != nil {
+		if err == iterator.Done {
 			break
+		}
+		if err != nil {
+			return out, err
 		}
 		x := d.Data()
 		x["id"] = d.Ref.ID
-		if c.sees(e, x) && c.inCo(x) {
+		if c.sees(e, x) && (e != "leads" || matchesOffering(c.ctx, sv(x, "offering_id"))) {
 			out = append(out, x)
 		}
 	}
@@ -362,7 +401,7 @@ func (c *crmReq) list(e string) []map[string]any {
 		b, _ := out[j]["createdAt"].(time.Time)
 		return a.After(b)
 	})
-	return out
+	return out, nil
 }
 
 func (s *server) crmList(w http.ResponseWriter, r *http.Request) {
@@ -509,6 +548,7 @@ func (s *server) crmSave(w http.ResponseWriter, r *http.Request) {
 		}
 		switch e {
 		case "leads":
+			data["offering_id"] = selected(c.ctx).IDs
 			if sv(data, "status") == "" {
 				data["status"] = "new"
 			}
@@ -516,6 +556,7 @@ func (s *server) crmSave(w http.ResponseWriter, r *http.Request) {
 				data["source"] = "manual"
 			}
 		case "deals":
+			data["offering_id"] = selected(c.ctx).IDs
 			if sv(data, "stage") == "" {
 				data["stage"] = "new"
 			}
@@ -528,6 +569,20 @@ func (s *server) crmSave(w http.ResponseWriter, r *http.Request) {
 		data["createdAt"], data["updatedAt"], data["createdBy"] = now, now, c.uid
 		c.tag(data)
 		ref := c.s.crmWS(c.wid).Collection(e).NewDoc()
+		if e == "leads" {
+			id, duplicate, err := c.s.crmAddLead(c.ctx, c.wid, data, c.uid, "")
+			if err != nil {
+				http.Error(w, "Could not save lead.", 500)
+				return
+			}
+			if duplicate {
+				http.Error(w, "A lead with this phone or email already exists in this company.", 409)
+				return
+			}
+			data["id"] = id
+			jsonOut(w, data)
+			return
+		}
 		if _, err := ref.Set(c.ctx, data); err != nil {
 			http.Error(w, "db error", 500)
 			return
@@ -642,7 +697,12 @@ func (s *server) crmDelete(w http.ResponseWriter, r *http.Request) {
 // ---------------------------------------------------------------- activities
 
 func (s *server) crmLog(ctx context.Context, wid, relType, relID, relName, typ, text, by, owner string) {
+	parent, err := s.crmWS(wid).Collection(relType).Doc(relID).Get(ctx)
+	if err != nil {
+		return
+	}
 	s.crmWS(wid).Collection("activities").NewDoc().Set(ctx, map[string]any{
+		"cid":     sv(parent.Data(), "cid"),
 		"relType": relType, "relId": relID, "relName": clip(relName, 120), "type": typ, "text": ctext(text, 2000), "byUid": by, "ownerUid": owner, "at": time.Now(),
 	})
 }
@@ -680,6 +740,9 @@ func (s *server) crmActivities(w http.ResponseWriter, r *http.Request) {
 		}
 		x := d.Data()
 		x["id"] = d.Ref.ID
+		if rid == "" && !c.inCo(x) {
+			continue
+		}
 		if rid == "" && c.scope != "all" && sv(x, "byUid") != c.uid && sv(x, "ownerUid") != c.uid && !(c.scope == "dept" && c.deptUIDs()[sv(x, "ownerUid")]) {
 			continue
 		}
@@ -809,7 +872,7 @@ func (s *server) crmConvert(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	dref := c.s.crmWS(c.wid).Collection("deals").NewDoc()
-	dref.Set(c.ctx, map[string]any{"notes": clip(strings.Join(brief, "\n"), 2000), "title": title, "stage": "qualified", "value": value, "contactId": contactID, "contactName": sv(l, "name"), "companyId": companyID, "companyName": sv(l, "company"), "leadId": in.ID,
+	dref.Set(c.ctx, map[string]any{"notes": clip(strings.Join(brief, "\n"), 2000), "title": title, "stage": "qualified", "value": value, "contactId": contactID, "contactName": sv(l, "name"), "companyId": companyID, "companyName": sv(l, "company"), "leadId": in.ID, "offering_id": sv(l, "offering_id"),
 		"ownerUid": owner, "source": sv(l, "source"), "expectedClose": in.ExpectedDate, "createdAt": now, "updatedAt": now, "createdBy": c.uid, "cid": sv(l, "cid")})
 	res["dealId"] = dref.ID
 	lref.Update(c.ctx, []firestore.Update{{Path: "status", Value: "converted"}, {Path: "updatedAt", Value: now}, {Path: "dealId", Value: dref.ID}})
@@ -855,6 +918,9 @@ func matchingContact(ctx context.Context, col *firestore.CollectionRef, field, v
 // crmAddLead inserts a lead unless the same email, phone or source reference already exists in the workspace.
 // It returns the lead id and whether it was a duplicate (in which case a note is added to the existing lead).
 func (s *server) crmAddLead(ctx context.Context, wid string, f map[string]any, by, note string) (string, bool, error) {
+	if _, ok := f["offering_id"]; !ok {
+		f["offering_id"] = selected(ctx).IDs
+	}
 	col := s.crmWS(wid).Collection("leads")
 	for _, k := range []string{"email", "sourceRef"} {
 		if v := strings.ToLower(sv(f, k)); v != "" {
@@ -890,7 +956,34 @@ func (s *server) crmAddLead(ctx context.Context, wid string, f map[string]any, b
 		f["tags"] = []string{}
 	}
 	ref := col.NewDoc()
-	if _, err := ref.Set(ctx, f); err != nil {
+	// Recheck the phone in the write transaction for simultaneous submissions.
+	if key := sv(f, "phoneKey"); key != "" {
+		var existing string
+		err := s.db.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
+			existing = ""
+			it := tx.Documents(col.Where("phoneKey", "==", key))
+			defer it.Stop()
+			for {
+				doc, err := it.Next()
+				if err == iterator.Done {
+					return tx.Create(ref, f)
+				}
+				if err != nil {
+					return err
+				}
+				if sv(doc.Data(), "cid") == sv(f, "cid") {
+					existing = doc.Ref.ID
+					return nil
+				}
+			}
+		})
+		if err != nil {
+			return "", false, err
+		}
+		if existing != "" {
+			return existing, true, nil
+		}
+	} else if _, err := ref.Set(ctx, f); err != nil {
 		return "", false, err
 	}
 	txt := firstNonEmptyStr(note, "Lead added")
@@ -967,12 +1060,15 @@ func (c *crmReq) tag(m map[string]any) map[string]any {
 	return m
 }
 
-// inCo reports whether a record belongs in the active company's view. Records made before companies existed
-// have no company tag; they belong to the main company, and show everywhere when no company is selected.
-func (c *crmReq) inCo(x map[string]any) bool {
-	if c.cid == "" {
-		return true
+func (c *crmReq) ownsRecord(collection, id string) bool {
+	if id == "" || strings.Contains(id, "/") {
+		return false
 	}
-	t := sv(x, "cid")
-	return t == c.cid || (t == "" && c.cmain)
+	d, err := c.s.crmWS(c.wid).Collection(collection).Doc(id).Get(c.ctx)
+	return err == nil && c.inCo(d.Data())
+}
+
+// Untagged records remain in the workspace overview. Agents stay in their assigned company.
+func (c *crmReq) inCo(x map[string]any) bool {
+	return (c.cid == "" && c.role != "agent") || sv(x, "cid") == c.cid
 }

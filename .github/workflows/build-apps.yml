@@ -41,7 +41,14 @@ jobs:
         working-directory: mobile/android
         run: |
           chmod +x ./gradlew
-          ./gradlew assembleDebug
+          sed -i 's/versionCode 1$/versionCode 2/; s/versionName "1.0"/versionName "1.1.0"/' app/build.gradle
+          grep -q 'versionName "1.1.0"' app/build.gradle
+          ./gradlew assembleDebug assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ficx-android-unsigned
+          path: mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: blitz-ai-android

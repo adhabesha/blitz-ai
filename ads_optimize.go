@@ -298,6 +298,13 @@ func (s *server) adsOptimize(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", 400)
 		return
 	}
+	if in.Dry && in.Type == "start" {
+		http.Error(w, "A preview cannot start an ad.", 400)
+		return
+	}
+	if !in.Dry && !approvedAction(w, r) {
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
 	accts, tok, err := s.adsAccounts(ctx, uid)

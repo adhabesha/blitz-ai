@@ -17,7 +17,7 @@
     "appId": "ai.blitz.desktop",
     "productName": "ficx",
     "directories": { "output": "dist" },
-    "files": ["main.js", "offline.html", "build/icon.png"],
+    "files": ["main.js", "offline.html", "build/icon.png", {"from":"../static","to":"static","filter":["glass.css","fonts/*","ficx-symbol.svg"]}],
     "win": { "target": ["nsis", "portable"], "icon": "build/icon.png" },
     "nsis": { "oneClick": true, "perMachine": false, "artifactName": "ficx-Setup-${version}.${ext}" },
     "portable": { "artifactName": "ficx-Portable-${version}.${ext}" }

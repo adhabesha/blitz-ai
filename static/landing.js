@@ -11,11 +11,6 @@ if(API){
 }
 let grade=null;
 document.documentElement.classList.add("js");
-// slide in from the sides
-try{const so=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add("in");so.unobserve(e.target)}}),{threshold:.15,rootMargin:"0px 0px -6% 0px"});document.querySelectorAll(".sl").forEach(el=>so.observe(el))}catch(e){document.querySelectorAll(".sl").forEach(el=>el.classList.add("in"))}
-// reveal on scroll
-try{const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add("in");io.unobserve(e.target)}}),{threshold:.12});
- document.querySelectorAll(".pain,.steps li,.feat,.plan,.gres,details").forEach(el=>{el.classList.add("rv");io.observe(el)})}catch(e){document.querySelectorAll(".rv").forEach(el=>el.classList.add("in"))}
 // sticky mobile button: show after the hero, hide at the form
 const st=$("#sticky"),demo=$("#demo");
 if(st&&"IntersectionObserver"in window){let past=false,atForm=false;const upd=()=>st.classList.toggle("show",past&&!atForm);
@@ -43,7 +38,7 @@ function renderGrade(g,res){
  <div><h3 style="margin-bottom:4px">${esc(g.domain)}</h3><div class="counts"><span><b>${g.pass}</b> passed</span><span><b>${g.warn}</b> to improve</span><span><b>${g.fail}</b> failing</span></div>${issues}${more}</div>`;
  res.hidden=false;res.classList.add("in");
  const gd=$("#gdemo");if(gd)gd.addEventListener("click",()=>{const f=$("#dform");if(f&&!f.company.value)f.company.value=g.domain});
- res.scrollIntoView({behavior:"smooth",block:"nearest"});
+ res.scrollIntoView({behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"instant":"smooth",block:"nearest"});
 }
 // ---- demo request
 let cfg={};fetch(API+"/api/public/config").then(r=>r.json()).then(x=>cfg=x||{}).catch(()=>{});

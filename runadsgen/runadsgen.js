@@ -1,7 +1,7 @@
 import {pageBuilder} from "./page-editor.js";
 import {addPageStats} from "./page-stats.js";
-import {api,copy} from "/static/ui.js";
-import {activeCompany,coId} from "/static/workspace.js";
+import {api,copy,offeringIDs} from "/static/ui.js";
+import {activeCompany,coId,selectedOfferings} from "/static/workspace.js";
 import {linksPanel,setupGuide,launchHelp,checklist,starterPlan} from "./guide.js";
 import {performancePanel,crmSummary,weeklySummary} from "./results.js";
 const $ = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
@@ -398,7 +398,10 @@ async function selectProject(id,isNew=false){
     for(const k of Object.keys(state))delete state[k];
     Object.assign(state,saved);
     if(!r.state){
-      const site=activeCompany()?.website||"";
+      const items=selectedOfferings();
+      const site=items.find(o=>o.url)?.url||activeCompany()?.website||"";
+      state.brief.audience=items.map(o=>o.audience).filter(Boolean).join(", ");
+      state.brief.name=items.map(o=>o.name).join(", ");
       state.brief.url=site&&!/^https?:/.test(site)?"https://"+site:site;
     }
     if(!state.tag)state.tag="campaign-"+token().slice(0,10);
@@ -441,7 +444,7 @@ function trackedLink(t=state.tracking){
   if(t.destination==="whatsapp"){
     const phone=(t.phone||"").replace(/\D/g,"");
     if(!/^[1-9]\d{6,14}$/.test(phone))return "";
-    return "https://wa.me/"+phone+"?text="+encodeURIComponent((t.greeting||"Hi, I would like more information.")+" [ficx:"+state.tag+"]");
+    return "https://wa.me/"+phone+"?text="+encodeURIComponent((t.greeting||"Hi, I would like more information.")+" [ficx:"+state.tag+"]"+(offeringIDs()?" [offers:"+offeringIDs()+"]":""));
   }
   try{
     const hosted=t.destination==="landing";
@@ -452,6 +455,7 @@ function trackedLink(t=state.tracking){
       if(!v)return "";
       url.searchParams.set("utm_"+k,v.toLowerCase().trim().replace(/\s+/g,"-"));
     }
+    if(offeringIDs())url.searchParams.set("offering_id",offeringIDs());
     return url.href;
   }catch{return ""}
 }
@@ -647,13 +651,13 @@ async function refreshCtx(){
 export async function mount(root,userAuth){
   if(ov===root)return;
   ov=root;auth=userAuth;scope=coId();
-  storeKey="ficx.campaign."+auth.currentUser.uid+"."+scope;
+  storeKey="ficx.campaign."+auth.currentUser.uid+"."+scope+"."+offeringIDs();
   window.addEventListener("storage",e=>{if(e.key==="ficx.co"&&scope!==coId())location.reload()});
   window.addEventListener("beforeunload",e=>{if(dirty||pending||jobs||pagePending?.()){e.preventDefault();e.returnValue=""}});
   document.addEventListener("visibilitychange",()=>{if(document.hidden&&dirty)flush()});
   const data=await api("GET","/api/rag/state?list=1").catch(e=>{ov=null;throw e});
   projects=(data.items||[]).sort((a,b)=>String(b.updated).localeCompare(String(a.updated)));
   const last=sessionStorage.getItem(storeKey);
-  await selectProject(projects.some(p=>p.id===last)?last:projects[0]?.id||"state");
+  await selectProject(projects.some(p=>p.id===last)?last:projects[0]?.id||(offeringIDs()?token():"state"));
   refreshCtx();
 }

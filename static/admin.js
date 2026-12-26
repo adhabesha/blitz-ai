@@ -7,7 +7,7 @@ const SRC={admin:["Set in admin","pass"],render:["Set in Render","warn"],none:["
 async function load(){
   const d=await api("GET","/api/admin/config");
   const set=d.items.filter(i=>i.source!=="none").length;
-  $("prog").style.width=Math.round(set/d.items.length*100)+"%";$("prog-t").textContent=set+" of "+d.items.length+" settings configured";
+  $("prog").style.width=Math.round(set/Math.max(1,d.items.length)*100)+"%";$("prog-t").textContent=set+" of "+d.items.length+" settings configured";
   const rd=$("redirs");rd.innerHTML="";for(const[k,v]of Object.entries(d.redirects))rd.appendChild(copyBox(k[0].toUpperCase()+k.slice(1),v));
   const g=$("groups");g.innerHTML="";const groups={};for(const i of d.items)(groups[i.group]=groups[i.group]||[]).push(i);
   for(const[name,items]of Object.entries(groups)){
@@ -33,15 +33,15 @@ async function load(){
 }
 async function loadUsers(){
   const d=await api("GET","/api/admin/users"),box=$("users");box.innerHTML="";
-  const U=d.users,pend=U.filter(u=>u.status==="pending").length;$("u-n").textContent="("+U.length+" accounts, "+pend+" waiting"+(d.approvalOn?"":", approval is OFF")+")";
-  const t=h("table","crm-t");t.style.cssText="width:100%;border-collapse:collapse;font-size:13px";
+  const U=d.users,pend=U.filter(u=>u.status==="pending").length;$("u-n").textContent="("+U.length+(U.length===1?" account, ":" accounts, ")+pend+" waiting"+(d.approvalOn?"":", approval is OFF")+")";
+  const t=h("table","crm-t");t.style.cssText="width:100%;border-collapse:collapse;font-size:14px";
   t.innerHTML="<thead><tr><th align=left>Email</th><th align=left>Name</th><th align=left>Via</th><th align=left>Signed up</th><th align=left>Last seen</th><th align=left>Status</th><th></th></tr></thead>";
   const order={pending:0,blocked:1,approved:2,admin:3};U.sort((a,b)=>order[a.status]-order[b.status]||b.created-a.created);
   const b=h("tbody");for(const u of U){const tr=h("tr");tr.style.borderTop="1px solid var(--line)";
     const dt=x=>x?new Date(x).toLocaleString():"never";
     for(const x of[u.email+(u.verified?"":" (unverified)"),u.name,(u.provider||"").replace(".com",""),dt(u.created),dt(u.lastLogin)])tr.appendChild(h("td",null,x)).style.padding="8px 6px";
     const st=h("td");st.style.padding="8px 6px";st.appendChild(h("span","bz-pill "+(u.status==="approved"||u.status==="admin"?"pass":u.status==="blocked"?"fail":"warn"),u.status));tr.appendChild(st);
-    const ac=h("td");ac.style.cssText="padding:8px 6px;white-space:nowrap";
+    const ac=h("td");ac.style.cssText="padding:8px;white-space:nowrap";
     const btn=(l,a)=>{const x=h("button","bz-mini",l);x.style.marginRight="4px";x.onclick=async()=>{if(a==="delete"&&!confirm("Delete this account permanently?"))return;if(a==="block"&&!confirm("Block "+u.email+"?"))return;try{await api("POST","/api/admin/users/set",{uid:u.uid,action:a});loadUsers()}catch(e){alert(e.message)}};ac.appendChild(x)};
     if(u.status!=="admin"){if(u.status!=="approved")btn("Approve","approve");if(u.status==="approved")btn("Revoke","revoke");if(u.status!=="blocked")btn("Block","block");btn("Delete","delete")}
     tr.appendChild(ac);b.appendChild(tr)}
@@ -50,3 +50,18 @@ onAuthStateChanged(auth,async u=>{
   if(!u){location.href="/app";return}
   try{await load();$("main").hidden=false;loadUsers().catch(()=>{})}catch(e){$("denied").hidden=false}
 });
+
+const sections=[...$("main").children].slice(1);
+const nav=document.querySelector(".admin-nav");
+function activate(index){
+  sections.forEach((section,i)=>{
+    section.hidden=i!==index;
+    nav.children[i].setAttribute("aria-pressed",String(i===index));
+  });
+}
+["Setup progress","Redirect URLs","Sign-ups","Connections"].forEach((title,i)=>{
+  const b=h("button","bz-mini",title);
+  b.onclick=()=>activate(i);
+  nav.append(b);
+});
+activate(0);

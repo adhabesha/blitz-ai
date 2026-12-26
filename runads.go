@@ -7,6 +7,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"embed"
 	"encoding/json"
 	"fmt"
@@ -426,7 +427,11 @@ func (s *server) raState(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", 401)
 		return
 	}
-	ref := s.db.Collection("users").Doc(uid).Collection("runads").Doc("state")
+	key := "state"
+	if ids := selected(r.Context()).IDs; ids != "" {
+		key = fmt.Sprintf("state-%x", sha256.Sum256([]byte(ids)))
+	}
+	ref := s.db.Collection("users").Doc(uid).Collection("runads").Doc(key)
 	w.Header().Set("Content-Type", "application/json")
 	switch r.Method {
 	case http.MethodGet:
@@ -467,7 +472,7 @@ func (s *server) raState(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		lb, _ := json.Marshal(entries)
-		if _, e := ref.Set(r.Context(), map[string]any{"state": string(in.State), "log": string(lb), "updatedAt": time.Now()}); e != nil {
+		if _, e := ref.Set(r.Context(), map[string]any{"offering_id": selected(r.Context()).IDs, "state": string(in.State), "log": string(lb), "updatedAt": time.Now()}); e != nil {
 			http.Error(w, "db error", 500)
 			return
 		}

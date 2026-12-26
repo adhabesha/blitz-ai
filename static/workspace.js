@@ -1,6 +1,6 @@
 // Modes and company workspaces (see companies.go).
 // ficx = analytics only · hybrid = analytics + CRM, shared · company = everything for one company.
-import{h,add,api}from"./ui.js";
+import{h,add,api,offeringIDs}from"./ui.js";
 const LS=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k)||"";if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v)}catch(e){}return""};
 export const coId=()=>LS("ficx.co");
 export const getMode=()=>LS("ficx.mode");
@@ -17,7 +17,12 @@ export async function loadWorkspace(){
   let id=coId();if(id&&!list.some(c=>c.id===id)){id="";LS("ficx.co",null)}
   const mode=w.mode||"hybrid";LS("ficx.mode",mode);
   if(mode==="company"&&!id&&list.length){const l=LS("ficx.lastco");id=list.some(c=>c.id===l)?l:list[0].id;LS("ficx.co",id)}
-  const c=list.find(x=>x.id===id);LS("ficx.coinfo",c?JSON.stringify(c):null);
+  const c=list.find(x=>x.id===id);
+  if(c){
+    const valid=selectedOfferings(c).map(o=>o.id).join(",");
+    if(valid!==offeringIDs(id))sessionStorage.setItem("ficx.offerings."+id,valid);
+  }
+  LS("ficx.coinfo",c?JSON.stringify(c):null);
   return{mode,companies:list,active:c||null}}
 
 function overlay(title,body,closable){
@@ -26,14 +31,14 @@ function overlay(title,body,closable){
   add(b,hd,body);o.appendChild(b);document.body.appendChild(o);return o}
 
 // Instant switch: remember the choice, tell the server (so phone and web agree), then go.
-export async function switchMode(ws,k){
+export async function switchMode(ws,k,destination){
   if(k===ws.mode)return;
   if(ws.mode==="company"&&coId())LS("ficx.lastco",coId());
   LS("ficx.mode",k);
   if(k==="company"){const list=ws.companies;if(!list.length){companyDialog(ws,null,"company");return}const l=LS("ficx.lastco");LS("ficx.co",list.some(c=>c.id===l)?l:list[0].id)}
   else LS("ficx.co",null);
   try{await Promise.race([api("POST","/api/workspace/mode",{mode:k}),new Promise(r=>setTimeout(r,900))])}catch(e){}
-  if(k==="ficx")location.href="/dashboard";else if(k==="company")location.href="/crm";else location.reload()}
+  if(destination)location.href=destination;else if(k==="ficx")location.href="/dashboard";else if(k==="company")location.href="/crm";else location.reload()}
 
 export function companyDialog(ws,co,goMode){
   const body=h("div","ws-form");const f={};
@@ -51,12 +56,47 @@ export function companyDialog(ws,co,goMode){
 
 const SEG=[["ficx","Analytics","Socials, SEO, ads and reports","Social & marketing specialists"],["hybrid","Hybrid","Analytics and CRM together","Managers & team leads"],["company","Company workspace","One company, everything in one place","Owners, CEOs & agencies"]];
 
+export function selectedOfferings(c=activeCompany()){
+  const ids=offeringIDs(c?.id).split(",");
+  return (c?.offerings||[]).filter(o=>ids.includes(o.id));
+}
+export function offeringControl(host,c,onApply){
+  const chosen=selectedOfferings(c);
+  const button=h("button","bz-mini",chosen.length===1?chosen[0].name:chosen.length?chosen.length+" offerings":"Whole company");
+  button.title="Choose offerings";
+  button.style.cssText="max-width:160px;overflow:hidden;text-overflow:ellipsis";
+  button.onclick=()=>{
+    const body=h("div"), inputs=[];
+    const whole=h("button","bz-mini","Whole company");
+    whole.onclick=()=>inputs.forEach(i=>i.checked=false);
+    body.append(whole,h("p","bz-mut","Select one or more offerings. Leave all unchecked for the whole company."));
+    for(const o of c.offerings||[]){
+      const row=h("label"), input=h("input");
+      row.style.cssText="display:block;padding:8px;cursor:pointer";
+      input.type="checkbox";input.value=o.id;input.checked=chosen.includes(o);
+      inputs.push(input);row.append(input," "+o.name);body.append(row);
+    }
+    if(!inputs.length)body.append(h("p","bz-mut","Add active offerings in company setup."));
+    const apply=h("button","bz-btn","Apply");
+    apply.onclick=()=>{
+      const ids=inputs.filter(i=>i.checked).map(i=>i.value).join(",");
+      if(ids===offeringIDs(c.id)){dialog.remove();return}
+      sessionStorage.setItem("ficx.offerings."+c.id,ids);
+      if(onApply){dialog.remove();onApply();return}
+      location.reload();
+    };
+    body.append(apply);const dialog=overlay("Choose offerings",body,true);
+  };
+  host.append(button);
+  return button;
+}
 function companyControls(host,ws){
-  if(ws.mode==="ficx")return;
   const sel=h("select","ws-sel");sel.title="Company";
   if(ws.mode!=="company")sel.appendChild(new Option("All companies",""));
   for(const c of ws.companies)sel.appendChild(new Option(c.name+(c.shared?" (team)":""),c.id));
   sel.value=coId();sel.onchange=()=>{LS("ficx.co",sel.value||null);location.reload()};host.appendChild(sel);
+  if(ws.active)offeringControl(host,ws.active);
+  if(ws.mode==='ficx')return;
   const nb=h("button","bz-mini","+ New");nb.title="New company";nb.onclick=()=>companyDialog(ws,null,ws.mode==="company"?"company":"");host.appendChild(nb);
   if(ws.active){const eb=h("button","bz-mini","Edit");eb.onclick=()=>companyDialog(ws,ws.active);host.appendChild(eb);
     const db=h("button","bz-mini","\u00d7");db.title="Delete company";db.onclick=async()=>{if(!confirm("Delete "+ws.active.name+"? Accounts connected only to this company are disconnected. Its CRM records are kept and stay visible under All companies."))return;
@@ -76,17 +116,11 @@ function welcomePicker(ws,name){
   const body=h("div"),grid=h("div","ws-modes");
   for(const[k,t,d,who]of SEG){const c=h("button","ws-mode"+(ws.mode===k?" on":""));add(c,h("em",null,"I am a"),h("b",null,who.replace(/^Social & marketing specialists$/,"Social media or marketing specialist").replace(/^Managers & team leads$/,"Manager or team lead").replace(/^Owners, CEOs & agencies$/,"Owner, CEO or agency")),h("span",null,t+": "+d.toLowerCase()+"."),ws.mode===k?h("small",null,"Your last choice"):null);
     c.onclick=async()=>{markPicked();ov.remove();await switchMode(ws,k)};grid.appendChild(c)}
-  add(body,h("p","bz-mut","Same app, different view: choose the one that matches your job and you see only what you need. Switch any time from the bar at the top. Accounts and settings are shared, so nothing needs connecting again."),grid);
+  add(body,h("p","bz-mut","Same app, different view: choose the one that matches your job and you see only what you need. Switch any time from the workspace menu. Accounts and settings are shared, so nothing needs connecting again."),grid);
   const ov=overlay("Welcome"+(name?", "+name:"")+". How do you want to work today?",body,true);
   ov.addEventListener("click",e=>{if(e.target===ov)markPicked()});const x=ov.querySelector(".ws-hd .bz-mini");if(x)x.addEventListener("click",markPicked)}
 
-// The top-most strip on every page: pick how you work, then the company.
-export function mountTopBar(ws){
-  if(document.getElementById("ws-top"))return;
-  const bar=h("div","ws-top");bar.id="ws-top";add(bar,h("span","ws-lbl","View"),segment(ws));
-  const r=h("div","ws-bar");companyControls(r,ws);bar.appendChild(r);document.body.prepend(bar);document.body.classList.add("ws-on")}
-
-// Phone: the same controls inside the Menu tab.
+// Shared by the workspace picker and the phone More tab.
 export function workspaceBar(host,ws){host.innerHTML="";host.classList.add("ws-phone");host.appendChild(segment(ws));const r=h("div","ws-bar");companyControls(r,ws);host.appendChild(r)}
 
 // Called first on every page. Returns the workspace state, or null when a redirect is under way.
@@ -96,7 +130,6 @@ export async function initWorkspace(page,{embed}={}){
   if(ws.mode==="ficx"&&page==="crm"){location.replace("/dashboard");return null}
   if(ws.mode==="company"&&page==="dashboard"){location.replace("/crm");return null}
   if(!pickedNow()&&ws.mode!=="company"&&coId()){LS("ficx.co",null);LS("ficx.coinfo",null);ws.active=null}
-  if(!matchMedia("(max-width:760px)").matches)mountTopBar(ws);
   if(ws.mode==="company"&&!ws.companies.length)companyDialog(ws,null,"company");
   else if(!pickedNow())welcomePicker(ws,((window.FBUSER&&window.FBUSER.displayName)||"").split(" ")[0]);
   return ws}

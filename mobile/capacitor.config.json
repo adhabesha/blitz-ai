@@ -1,11 +1,11 @@
 {
-  "appId": "ai.blitz.app",
+  "appId": "com.ficx.mobile",
   "appName": "ficx",
   "webDir": "www",
   "server": {
     "url": "https://blitz-ai-5ow4.onrender.com/app",
     "cleartext": false,
-    "allowNavigation": ["blitz-ai-5ow4.onrender.com", "*.googleapis.com", "*.firebaseapp.com", "*.gstatic.com"]
+    "allowNavigation": ["blitz-ai-5ow4.onrender.com"]
   },
-  "android": { "backgroundColor": "#0e1834", "appendUserAgent": "BlitzMobile", "allowMixedContent": false }
+  "android": { "backgroundColor": "#F2F5F7", "appendUserAgent": "BlitzMobile", "allowMixedContent": false }
 }

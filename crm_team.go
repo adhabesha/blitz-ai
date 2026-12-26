@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"regexp"
 	"sort"
@@ -18,6 +19,7 @@ var crmRoleInfo = []map[string]any{
 	{"key": "admin", "label": "Administrator", "desc": "Everything except changing the owner. Sees all records."},
 	{"key": "manager", "label": "Manager", "desc": "Full control of leads, deals, contacts and tasks for their department. Sees reports."},
 	{"key": "marketing", "label": "Marketing", "desc": "Imports and exports leads, manages lead sources, views reports. Cannot edit deals."},
+	{"key": "agent", "label": "Agent", "desc": "Works assigned leads, contacts and tasks. Can view deals."},
 	{"key": "sales", "label": "Sales", "desc": "Works their own leads, deals, contacts and tasks. No delete, no reports."},
 	{"key": "support", "label": "Support", "desc": "Edits contacts and companies and their tasks. Views leads and deals."},
 	{"key": "viewer", "label": "Viewer", "desc": "Read-only access to records and reports."},
@@ -73,7 +75,12 @@ func (s *server) crmCreateWorkspace(w http.ResponseWriter, r *http.Request) {
 	}
 	wid := randHex(8)
 	ref := s.crmWS(wid)
-	if _, err := ref.Set(c.ctx, map[string]any{"name": name, "ownerUid": c.uid, "currency": "USD", "hookSecret": randHex(12), "autoAssign": false, "createdAt": time.Now()}); err != nil {
+	workspace := map[string]any{"name": name, "ownerUid": c.uid, "currency": "USD", "hookSecret": randHex(12), "autoAssign": false, "createdAt": time.Now()}
+	if err := lockTokens(workspace, "hookSecret"); err != nil {
+		http.Error(w, "Cannot secure workspace", 500)
+		return
+	}
+	if _, err := ref.Set(c.ctx, workspace); err != nil {
 		http.Error(w, "db error", 500)
 		return
 	}
@@ -166,15 +173,20 @@ func (s *server) crmMemberSave(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "You cannot change your own role.", 403)
 			return
 		}
-		if _, ok := c.targetOK(w, uid, ifs(self, "", role)); !ok {
+		target, ok := c.targetOK(w, uid, ifs(self, "", role))
+		if !ok {
 			return
 		}
 		if self && (in["status"] == "disabled") {
 			http.Error(w, "You cannot turn off your own access.", 403)
 			return
 		}
-		if role != "" && !self {
-			ups = append(ups, firestore.Update{Path: "role", Value: role})
+		if role != "" && !self && role != sv(target, "role") {
+			if role == "agent" && c.cid != "" && !c.sharedBrand() {
+				http.Error(w, "Select a team company first.", 400)
+				return
+			}
+			ups = append(ups, firestore.Update{Path: "role", Value: role}, firestore.Update{Path: "agentCompany", Value: ifs(role == "agent", c.cid, "")})
 		}
 		if v, ok := in["dept"]; ok && c.can("team", 'e') {
 			if v != "" {
@@ -227,6 +239,11 @@ func (s *server) crmMemberRemove(w http.ResponseWriter, r *http.Request) {
 	jsonOut(w, map[string]bool{"ok": true})
 }
 
+func (c *crmReq) sharedBrand() bool {
+	_, err := c.s.crmWS(c.wid).Collection("brands").Doc(c.cid).Get(c.ctx)
+	return err == nil
+}
+
 func (s *server) crmInvite(w http.ResponseWriter, r *http.Request) {
 	c := s.crmNeed(w, r)
 	if c == nil {
@@ -271,7 +288,11 @@ func (s *server) crmInvite(w http.ResponseWriter, r *http.Request) {
 	if scope != "own" && scope != "dept" && scope != "all" {
 		scope = ""
 	}
-	s.db.Collection("crm_invites").Doc(email).Set(c.ctx, map[string]any{"wid": c.wid, "role": role, "dept": dept, "scope": scope, "invitedBy": c.uid, "createdAt": time.Now()})
+	if role == "agent" && c.cid != "" && !c.sharedBrand() {
+		http.Error(w, "Select a team company first.", 400)
+		return
+	}
+	s.db.Collection("crm_invites").Doc(email).Set(c.ctx, map[string]any{"wid": c.wid, "agentCompany": ifs(role == "agent", c.cid, ""), "role": role, "dept": dept, "scope": scope, "invitedBy": c.uid, "createdAt": time.Now()})
 	c.mailInvite(w, r, email, role, true)
 }
 
@@ -475,23 +496,22 @@ func (s *server) crmDashboard(w http.ResponseWriter, r *http.Request) {
 		c.deny(w, "view reports")
 		return
 	}
-	days := 30
-	switch r.URL.Query().Get("days") {
-	case "7":
-		days = 7
-	case "90":
-		days = 90
-	case "365":
-		days = 365
-	case "0":
-		days = 0
+	s.salesDashboard(w, r, c)
+}
+
+func (s *server) salesDashboard(w http.ResponseWriter, r *http.Request, c *crmReq) {
+	period, ok := reportPeriod(r, time.Now())
+	if !ok {
+		http.Error(w, "Invalid report dates", 400)
+		return
 	}
-	now := time.Now()
-	from := time.Time{}
-	if days > 0 {
-		from = now.AddDate(0, 0, -days)
+	now := time.Now().UTC()
+	records, err := c.reportRecords("leads", "deals", "tasks")
+	if err != nil {
+		http.Error(w, "Cannot load sales data", 503)
+		return
 	}
-	leads, deals, tasks := c.list("leads"), c.list("deals"), c.list("tasks")
+	leads, deals, tasks := records["leads"], records["deals"], records["tasks"]
 	names := map[string]string{"": "Unassigned"}
 	for _, m := range c.members() {
 		names[sv(m, "uid")] = sv(m, "name")
@@ -509,22 +529,43 @@ func (s *server) crmDashboard(w http.ResponseWriter, r *http.Request) {
 		return m[k]
 	}
 	tm := func(d map[string]any, k string) time.Time { t, _ := d[k].(time.Time); return t }
-	leadsIn, converted := 0, 0
+	leadsIn, converted, qualified := 0, 0, 0
+	visible := map[string]bool{}
+	companies := map[string]bool{}
 	statusN := map[string]int{}
 	months := map[string]map[string]float64{}
+	// Use the same scoped records as the totals. Keep all-time responses monthly.
+	daily := make([]map[string]any, period.days)
+	for i := range daily {
+		daily[i] = map[string]any{"date": period.from.AddDate(0, 0, i).Format("2006-01-02")}
+	}
+	increment := func(t time.Time, field string, value float64) {
+		if period.days > 0 && period.contains(t) {
+			row := daily[int(t.Sub(period.from)/(24*time.Hour))]
+			n, _ := row[field].(float64)
+			row[field] = n + value
+		}
+	}
 	mk := func(t time.Time) map[string]float64 {
-		k := t.Format("2006-01")
+		k := t.UTC().Format("2006-01")
 		if months[k] == nil {
 			months[k] = map[string]float64{}
 		}
 		return months[k]
 	}
 	for _, l := range leads {
-		statusN[sv(l, "status")]++
+		visible[sv(l, "id")] = true
+		companies[sv(l, "cid")] = true
 		cr := tm(l, "createdAt")
-		mk(cr)["leads"]++
-		if cr.Before(from) {
+		if !period.contains(cr) {
 			continue
+		}
+		statusN[sv(l, "status")]++
+		mk(cr)["leads"]++
+		increment(cr, "leads", 1)
+		if sv(l, "status") == "qualified" || sv(l, "status") == "converted" {
+			qualified++
+			increment(cr, "qualified", 1)
 		}
 		leadsIn++
 		get(src, firstNonEmptyStr(sv(l, "source"), "manual")).Leads++
@@ -534,6 +575,23 @@ func (s *server) crmDashboard(w http.ResponseWriter, r *http.Request) {
 			get(src, firstNonEmptyStr(sv(l, "source"), "manual")).Converted++
 		}
 	}
+	appointments := 0
+	for cid := range companies {
+		reserved := s.bookingSettings(c.wid, cid).Collection("reserved").Where("createdAt", ">=", period.from).Where("createdAt", "<", period.end)
+		slots, err := reserved.Documents(c.ctx).GetAll()
+		if err != nil {
+			http.Error(w, "Cannot load appointments", 503)
+			return
+		}
+		for _, slot := range slots {
+			if visible[sv(slot.Data(), "leadId")] {
+				appointments++
+				increment(tm(slot.Data(), "createdAt"), "appointments", 1)
+			}
+		}
+	}
+	var previous, last float64
+	boundary := time.Date(period.end.Year(), period.end.Month(), 1, 0, 0, 0, 0, time.UTC)
 	var won, lost, open int
 	var wonVal, pipeline, forecast, cycle float64
 	stage := map[string]map[string]float64{}
@@ -541,6 +599,9 @@ func (s *server) crmDashboard(w http.ResponseWriter, r *http.Request) {
 		stage[st] = map[string]float64{}
 	}
 	for _, d := range deals {
+		if !reportDeal(c.ctx, d, visible) {
+			continue
+		}
 		st, v := sv(d, "stage"), nv(d, "value")
 		o, sc := sv(d, "ownerUid"), firstNonEmptyStr(sv(d, "source"), "manual")
 		switch st {
@@ -549,12 +610,20 @@ func (s *server) crmDashboard(w http.ResponseWriter, r *http.Request) {
 			if cl.IsZero() {
 				cl = tm(d, "updatedAt")
 			}
+			if cl.Before(boundary) && !cl.Before(boundary.AddDate(0, -1, 0)) {
+				last += v
+			} else if cl.Before(boundary.AddDate(0, -1, 0)) && !cl.Before(boundary.AddDate(0, -2, 0)) {
+				previous += v
+			}
+			if !period.contains(cl) {
+				continue
+			}
 			mm := mk(cl)
 			mm["won"]++
 			mm["revenue"] += v
-			if cl.Before(from) {
-				continue
-			}
+			increment(cl, "won", 1)
+			increment(cl, "revenue", v)
+
 			won++
 			wonVal += v
 			cycle += cl.Sub(tm(d, "createdAt")).Hours() / 24
@@ -570,7 +639,7 @@ func (s *server) crmDashboard(w http.ResponseWriter, r *http.Request) {
 			if cl.IsZero() {
 				cl = tm(d, "updatedAt")
 			}
-			if !cl.Before(from) {
+			if period.contains(cl) {
 				lost++
 				stage[st]["count"]++
 				stage[st]["value"] += v
@@ -626,9 +695,7 @@ func (s *server) crmDashboard(w http.ResponseWriter, r *http.Request) {
 	}
 	var mkeys []string
 	for k := range months {
-		if k >= now.AddDate(0, -11, 0).Format("2006-01") {
-			mkeys = append(mkeys, k)
-		}
+		mkeys = append(mkeys, k)
 	}
 	sort.Strings(mkeys)
 	var monthly []map[string]any
@@ -649,10 +716,26 @@ func (s *server) crmDashboard(w http.ResponseWriter, r *http.Request) {
 	for _, st := range crmDealStage {
 		stages = append(stages, map[string]any{"stage": st, "count": stage[st]["count"], "value": stage[st]["value"]})
 	}
-	jsonOut(w, map[string]any{
-		"days": days, "currency": firstNonEmptyStr(sv(c.ws, "currency"), "USD"),
-		"kpis": map[string]any{"leads": leadsIn, "converted": converted, "leadConv": conv, "won": won, "revenue": wonVal, "lost": lost, "winRate": winRate, "avgDeal": avg, "avgCycleDays": avgCycle,
-			"openDeals": open, "pipeline": pipeline, "forecast": forecast, "tasksOpen": taskOpen, "tasksOverdue": overdue},
-		"bySource": rows(src, false), "byOwner": rows(own, true), "stages": stages, "monthly": monthly, "leadStatus": statusN,
+	var growth *float64
+	if previous > 0 {
+		v := (last - previous) * 100 / previous
+		growth = &v
+	}
+	currency := firstNonEmptyStr(sv(c.ws, "currency"), "USD")
+	kpis := map[string]any{"qualified": qualified, "appointments": appointments, "monthlyGrowth": growth, "leads": leadsIn, "converted": converted, "leadConv": conv, "won": won, "revenue": wonVal, "lost": lost, "winRate": winRate, "avgDeal": avg, "avgCycleDays": avgCycle,
+		"openDeals": open, "pipeline": pipeline, "forecast": forecast, "tasksOpen": taskOpen, "tasksOverdue": overdue}
+
+	if r.Method == http.MethodPost {
+		summary, _ := json.Marshal(kpis)
+		insight, err := s.aiText(c.ctx, "Write two concise sales observations and one practical next step in plain text. Use only these metrics. Growth compares the last two completed months. Pipeline and tasks are current. Avoid speculation. Currency "+currency+"; "+string(summary))
+		if err != nil {
+			http.Error(w, "AI insights unavailable. Check your AI settings.", 503)
+			return
+		}
+		jsonOut(w, map[string]any{"insight": insight})
+		return
+	}
+	jsonOut(w, map[string]any{"days": period.days, "currency": currency, "kpis": kpis, "growthMonth": boundary.AddDate(0, -1, 0).Format("Jan 2006"),
+		"bySource": rows(src, false), "byOwner": rows(own, true), "stages": stages, "monthly": monthly, "daily": daily, "leadStatus": statusN,
 	})
 }

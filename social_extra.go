@@ -167,7 +167,7 @@ func scrub(err error, secrets ...string) error {
 }
 
 func (s *server) socialConnectKey(w http.ResponseWriter, r *http.Request) {
-	uid, err := s.uid(r)
+	uid, err := s.connectionUID(r)
 	if err != nil {
 		http.Error(w, "unauthorized", 401)
 		return

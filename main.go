@@ -9,6 +9,7 @@ import (
 	"html/template"
 	"log"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -48,9 +49,22 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	db, err := app.Firestore(ctx)
+	var db *firestore.Client
+	if len(os.Args) == 2 && os.Args[1] == "check-tokens" && os.Getenv("RESTORE_DATABASE") != "" {
+		db, err = firestore.NewClientWithDatabase(ctx, env("FIREBASE_PROJECT_ID"), os.Getenv("RESTORE_DATABASE"), opt)
+	} else {
+		db, err = app.Firestore(ctx)
+	}
 	if err != nil {
 		log.Fatal(err)
+	}
+	if len(os.Args) == 2 && (os.Args[1] == "migrate-tokens" || os.Args[1] == "check-tokens") {
+		n, err := migrateTokens(ctx, db, os.Args[1] == "check-tokens")
+		if err != nil {
+			log.Fatal(err)
+		}
+		log.Printf("Checked %d integration documents", n)
+		return
 	}
 	model := env("GEMINI_MODEL")
 	if model == "" {
@@ -66,6 +80,14 @@ func main() {
 		},
 	}
 
+	if len(os.Args) == 2 && os.Args[1] == "appointments" {
+		ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
+		defer cancel()
+		if err := s.runAppointments(ctx); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	s.loadConfig(ctx)
 	go func() {
 		for range time.Tick(2 * time.Minute) {
@@ -80,7 +102,11 @@ func main() {
 
 	mux := http.NewServeMux()
 	registerRunAdsGen(mux, s) // Run Ads General menu (added by the Run Ads General update)
-	registerRunAds(mux, s) // Run Ads menu (added by the Run Ads update)
+	registerRunAds(mux, s)    // Run Ads menu (added by the Run Ads update)
+	mux.HandleFunc("/sw.js", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
+		http.ServeFileFS(w, r, assets, "static/sw.js")
+	})
 	mux.Handle("/static/", http.FileServer(http.FS(assets)))
 	mux.HandleFunc("/favicon.ico", func(w http.ResponseWriter, r *http.Request) {
 		b, err := assets.ReadFile("static/favicon.ico")
@@ -160,14 +186,14 @@ func main() {
 	mux.HandleFunc("/api/crm/sequences", s.crmSequences)
 	mux.HandleFunc("/api/crm/sequence/save", s.needFull(s.crmSequenceSave))
 	mux.HandleFunc("/api/crm/sequence/delete", s.crmSequenceDelete)
-	mux.HandleFunc("/api/crm/sequence/enroll", s.needFull(s.crmSequenceEnroll))
+	mux.HandleFunc("/api/crm/sequence/enroll", requireApproval(s.needFull(s.crmSequenceEnroll)))
 	mux.HandleFunc("/api/crm/sequence/enrollments", s.crmEnrollments)
 	mux.HandleFunc("/api/crm/sequence/stop", s.crmEnrollStop)
-	mux.HandleFunc("/api/crm/sequence/test", s.needFull(s.crmSequenceTest))
+	mux.HandleFunc("/api/crm/sequence/test", requireApproval(s.needFull(s.crmSequenceTest)))
 	mux.HandleFunc("/api/crm/inbox", s.crmInbox)
 	mux.HandleFunc("/api/crm/inbox/add", s.crmInboxAdd)
 	mux.HandleFunc("/api/crm/inbox/handle", s.crmInboxHandle)
-	mux.HandleFunc("/api/crm/inbox/reply", s.crmInboxReply)
+	mux.HandleFunc("/api/crm/inbox/reply", requireApproval(s.crmInboxReply))
 	mux.HandleFunc("/api/crm/inbound/", s.crmMailInbound)
 	mux.HandleFunc("/t/o/", s.trackOpen)
 	mux.HandleFunc("/u/", s.unsubscribe)
@@ -185,6 +211,7 @@ func main() {
 	mux.HandleFunc("/api/crm/dept/save", s.crmDeptSave)
 	mux.HandleFunc("/api/crm/dept/delete", s.crmDeptDelete)
 	mux.HandleFunc("/api/crm/settings", s.crmSettings)
+	mux.HandleFunc("/api/crm/marketing", s.needFull(s.crmMarketing))
 	mux.HandleFunc("/api/crm/dashboard", s.crmDashboard)
 	mux.HandleFunc("/api/crm/ads", s.crmAds)
 	mux.HandleFunc("/api/crm/integrations", s.crmIntegrations)
@@ -193,18 +220,18 @@ func main() {
 	mux.HandleFunc("/api/crm/meta/sync", s.crmMetaSync)
 	mux.HandleFunc("/api/crm/meta/webhook", s.crmMetaWebhook)
 	mux.HandleFunc("/api/crm/hook/", s.crmHook)
-	mux.HandleFunc("/api/publish", s.needFull(s.publish))
+	mux.HandleFunc("/api/publish", requireApproval(s.needFull(s.publish)))
 	mux.HandleFunc("/api/publish/status", s.publishStatus)
 	mux.HandleFunc("/api/tiktok/creator", s.tiktokCreator)
 	mux.HandleFunc("/api/publish/scheduled", s.scheduledList)
 	mux.HandleFunc("/api/publish/scheduled/cancel", s.scheduledCancel)
-	mux.HandleFunc("/api/publish/scheduled/now", s.needFull(s.scheduledNow))
+	mux.HandleFunc("/api/publish/scheduled/now", requireApproval(s.needFull(s.scheduledNow)))
 	mux.HandleFunc("/tg/", s.tgFile)
 	mux.HandleFunc("/media/", s.serveMedia)
 	mux.HandleFunc("/api/social/status", s.socialStatus)
 	mux.HandleFunc("/api/social/start", s.socialStart)
 	mux.HandleFunc("/api/social/disconnect", s.socialDisconnect)
-	mux.HandleFunc("/api/social/post/apply", s.applyPost)
+	mux.HandleFunc("/api/social/post/apply", requireApproval(s.applyPost))
 	for _, p := range providers {
 		mux.HandleFunc("/auth/"+p.ID+"/callback", s.socialCallback(p.ID))
 	}
@@ -268,7 +295,7 @@ func (s *server) reports(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var rep Report
-		if d.DataTo(&rep) == nil {
+		if d.DataTo(&rep) == nil && matchesOffering(r.Context(), rep.OfferingID) {
 			rep.ID = d.Ref.ID
 			out = append(out, rep)
 		}
@@ -361,6 +388,7 @@ func (s *server) evaluate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Evaluation failed. Try again.", 502)
 		return
 	}
+	rep.OfferingID = selected(ctx).IDs
 	rep.Kind = in.Kind
 	layoutReport(rep)
 	rep.Notes = append(rep.Notes, notes...)

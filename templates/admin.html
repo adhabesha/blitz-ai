@@ -1,15 +1,15 @@
-<!doctype html><html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel="icon" href="/static/favicon.svg" type="image/svg+xml"><link rel="icon" href="/static/favicon-32.png" sizes="32x32" type="image/png"><link rel="shortcut icon" href="/favicon.ico"><link rel="apple-touch-icon" href="/static/apple-touch-icon.png"><link rel="manifest" href="/static/manifest.json"><meta name="theme-color" content="#0e1834"><title>Admin – ficx</title>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<!doctype html><html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel="icon" href="/static/favicon.svg" type="image/svg+xml"><link rel="icon" href="/static/favicon-32.png" sizes="32x32" type="image/png"><link rel="shortcut icon" href="/favicon.ico"><link rel="apple-touch-icon" href="/static/apple-touch-icon.png"><script defer src="/static/pwa.js"></script><link rel="manifest" href="/static/manifest.json"><meta name="theme-color" content="#0F1115"><title>Admin – ficx</title>
+
 <link rel="stylesheet" href="/static/app.css">
 <script>window.FB={apiKey:{{.APIKey}},authDomain:{{.AuthDomain}},projectId:{{.ProjectID}}};</script>
 <script>try{document.documentElement.dataset.theme=localStorage.getItem("bz-theme")||"dark"}catch(e){}</script>
-</head><body class="bz"><div class="adm-wrap">
+<link rel="stylesheet" href="/static/glass.css"><link rel="stylesheet" href="/static/screens.css"><script defer src="/static/tables.js"></script></head><body class="bz"><div class="adm-wrap"><a class="fx-brand" href="/"><img src="/static/ficx-symbol.svg" alt="">ficx</a>
 <div class="bz-top"><div><h1>Admin console</h1><p>Configure the connections behind ficx. Changes apply within seconds, no redeploy.</p></div>
 <div class="bz-actions"><a class="bz-btn ghost bz-nav-link" href="/dashboard">Dashboard</a></div></div>
 <div id="denied" class="bz-card" hidden><h3>Access denied</h3><p class="bz-mut">Your account isn't an admin. Add your email to <b>ADMIN_EMAILS</b> in Render &gt; Environment, make sure the email is verified, then reload.</p></div>
-<div id="main" hidden>
+<div id="main" hidden><nav class="admin-nav" aria-label="Admin sections"></nav>
 <div class="bz-card"><h3>Setup progress</h3><div class="bz-bar"><i id="prog" style="width:0"></i></div><p class="bz-mut" id="prog-t"></p></div>
 <div class="bz-card" style="margin-top:16px"><h3>Redirect URLs to register on each platform</h3><div id="redirs"></div></div>
-<div class="bz-card" style="margin-top:16px"><h3>Sign-ups <span id="u-n" class="bz-mut"></span></h3><p class="bz-mut">New accounts cannot use the app until you approve them here. Pending ones are at the top.</p><div id="users"></div></div>
-<div id="groups"></div></div>
+<div class="bz-card" style="margin-top:16px"><h3>Sign-ups <span id="u-n" class="bz-mut"></span></h3><p class="bz-mut">Review pending accounts first. The current approval setting appears above.</p><div id="users"></div></div>
+<div id="groups" class="settings-groups"></div></div>
 </div><script type="module" src="/static/admin.js"></script></body></html>
