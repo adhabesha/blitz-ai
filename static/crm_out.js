@@ -32,7 +32,7 @@ async function prospector(){
   const s=await settings(true);
   setHead("Prospector","Find companies and decision makers, then move the good ones to My Leads");
   const v=V();v.innerHTML="";
-  const sc=card();sc.appendChild(T("Find prospects","who is your ideal customer?"));
+  const sc=card();sc.appendChild(T("Find prospects","Choose a role, location or industry."));
   const f=formEl([{k:"titles",label:"Job titles (comma separated)",type:"text",wide:1},{k:"industry",label:"Industry"},{k:"location",label:"Location (city or country)"},{k:"size",label:"Company size",type:"select",opts:SIZES},{k:"keywords",label:"Keywords"},{k:"count",label:"How many (max 15)",type:"number"},
     {k:"mode",label:"Data source",type:"select",opts:[["apollo","Apollo database"+(s.apollo?"":" (add key)")]]}],{titles:"CEO, Founder, Marketing Director",count:10,mode:"apollo"});
   const go=h("button","bz-btn","Search");go.onclick=()=>busy(go,async()=>{const o=f.get();o.titles=o.titles.split(",").map(x=>x.trim()).filter(Boolean);
@@ -40,14 +40,24 @@ async function prospector(){
   add(sc,f,go);
   sc.appendChild(h("p","bz-mut",s.apollo||s.hunter?"Keys connected: "+[s.apollo&&"Apollo",s.hunter&&"Hunter"].filter(Boolean).join(", ")+".":"Connect Apollo for searches or Hunter for email lookup. Use only data you have permission to access."));
   v.appendChild(sc);
-  const lc=card();lc.appendChild(T("Find one person's email","you know the name and the company"));
+  const lc=card();lc.appendChild(T("Find one person's email","Enter a name and company website."));
   const lf=formEl([{k:"name",label:"Full name",req:1},{k:"domain",label:"Company website",req:1},{k:"title",label:"Job title"}],{});
   const lo=h("div");const l1=h("button","bz-btn ghost","Find email"),l2=h("button","bz-btn","Find and save");
   const doL=(b,save)=>()=>busy(b,async()=>{lo.innerHTML="";try{const o=f2();o.save=save;const r=await api("POST","/api/crm/prospect/lookup",o);
     const t=h("div");for(const c of A(r.candidates)){const row=h("div","crm-row");row.style.margin="4px 0";add(row,h("code",null,c.email),stp(c.status));t.appendChild(row)}
     lo.appendChild(t);if(r.note)lo.appendChild(h("p","bz-mut",r.note));if(r.saved){lo.appendChild(h("p",null,"Saved to your prospects."));draw()}}catch(x){msg(lo,x.message,1)}});
-  const f2=()=>lf.get();l1.onclick=doL(l1,false);l2.onclick=doL(l2,true);const lr=h("div","crm-row");add(lr,l1,l2);add(lc,lf,lr,lo);v.appendChild(lc);
-  const tc=card();tc.appendChild(T("All prospects","waiting for review, not in your CRM yet"));const hold=h("div");tc.appendChild(hold);v.appendChild(tc);
+  const f2=()=>lf.get();l1.onclick=doL(l1,false);l2.onclick=doL(l2,true);const lr=h("div","crm-row");add(lr,l1,l2);add(lc,lf,lr,lo);
+  const modes=h("div","bx-tabs");
+  for(const [title,panel] of [["Find prospects",sc],["Look up an email",lc]]){
+    const tab=h("button",null,title);
+    tab.onclick=()=>{
+      for(const b of modes.children)b.classList.toggle("on",b===tab);
+      sc.hidden=panel!==sc;lc.hidden=panel!==lc;
+    };
+    modes.append(tab);
+  }
+  sc.before(modes);v.appendChild(lc);modes.firstChild.click();
+  const tc=card();tc.appendChild(T("All prospects","Review these people before moving them to Leads."));const hold=h("div");tc.appendChild(hold);v.appendChild(tc);
   let items=[],onlyMail=false;const sel=new Set();
   async function draw(){try{items=A((await api("GET","/api/crm/prospects")).items)}catch(x){hold.innerHTML="";msg(hold,x.message,1);return}paint()}
   function paint(){hold.innerHTML="";const rows=items.filter(p=>!p.promoted&&(!onlyMail||p.email));
@@ -138,7 +148,10 @@ async function inbox(){
   const af=formEl([{k:"from",label:"From (email)",req:1},{k:"subject",label:"Subject"},{k:"text",label:"What they wrote",type:"textarea",rows:4,wide:1}],{});const ab=h("button","bz-btn","Classify it");
   ab.onclick=()=>busy(ab,async()=>{try{const r=await api("POST","/api/crm/inbox/add",af.get());show("inbox")}catch(x){msg(ac,x.message,1)}});add(ac,af,ab);
   const hint=h("p","bz-mut","To fill this automatically, forward replies to this address (Mailgun route, Postmark inbound, Zapier or Make with a Gmail trigger, or a mailbox forwarding rule that posts JSON): "+(s.inboundUrl||""));
-  const cp=h("button","bz-mini","Copy inbound URL");cp.onclick=()=>copy(s.inboundUrl);ac.append(hint,cp);v.appendChild(ac);
+  const cp=h("button","bz-mini","Copy inbound URL");cp.onclick=()=>copy(s.inboundUrl);ac.append(hint,cp);
+  const intake=add(h("details","inbox-intake"),h("summary",null,"Add a reply or set up forwarding"),ac);
+  intake.open=!items.length;
+  v.appendChild(intake);
   const chips=h("div","bx-chips");chips.style.margin="8px 0";const list=h("div");
   const cnt=l=>items.filter(i=>!l||i.label===l).length;
   const paint=()=>{chips.innerHTML="";for(const l of[""].concat(LABELS)){const b=h("button","bx-chip"+(f===l?" on":""),(l?label(l):"All")+" "+cnt(l));b.onclick=()=>{f=l;paint()};chips.appendChild(b)}

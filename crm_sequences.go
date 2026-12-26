@@ -572,7 +572,7 @@ func (s *server) unsubscribe(w http.ResponseWriter, r *http.Request) {
 	tok := strings.TrimPrefix(r.URL.Path, "/u/")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	page := func(t, body string) {
-		fmt.Fprintf(w, `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>%s</title><body style="font-family:Arial,sans-serif;max-width:460px;margin:12vh auto;padding:0 20px;color:#222"><h2>%s</h2>%s</body>`, t, t, body)
+		fmt.Fprintf(w, `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>%s</title><link rel="stylesheet" href="/static/glass.css"><link rel="stylesheet" href="/static/screens.css"><script>document.documentElement.dataset.theme=localStorage.getItem("bz-theme")||"light"</script></head><body class="bz public-page"><article class="fx-glass"><h2>%s</h2>%s</article></body>`, t, t, body)
 	}
 	if !reToken.MatchString(tok) {
 		page("Link not valid", "<p>This unsubscribe link is not valid.</p>")

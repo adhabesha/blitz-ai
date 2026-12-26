@@ -1,5 +1,5 @@
 import {tabs,button,popup,workspaceControl} from "./navigation.js";
-import {mountTopBar,switchMode,offeringControl} from "./workspace.js";
+import {switchMode,offeringControl} from "./workspace.js";
 import{initializeApp}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import{getAuth,onAuthStateChanged,signOut}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import{$,h,add,icon,setAuth,api,copyBox}from"./ui.js";
@@ -29,13 +29,25 @@ const tabOf=k=>k==="social_connected"?"socialc":(k==="keywords"||k==="competitor
 
 // theme
 const setTheme=t=>{document.documentElement.dataset.theme=t;try{localStorage.setItem("bz-theme",t)}catch(e){}document.querySelectorAll(".bz-theme button").forEach(b=>b.classList.toggle("on",b.dataset.t===t));if(current)show(current,false)};
-document.querySelectorAll(".bz-theme button").forEach(b=>b.onclick=()=>setTheme(b.dataset.t));
+document.querySelectorAll(".bz-theme button").forEach(b=>{
+  b.replaceChildren(icon(({slate:"panel",dark:"moon",light:"sun"})[b.dataset.t],20));
+  b.onclick=()=>setTheme(b.dataset.t);
+});
 setTheme(document.documentElement.dataset.theme||"light");
 document.querySelectorAll(".bz-nav").forEach(b=>b.prepend(icon(b.dataset.icon,18)));
 
+const finder=$("tool-search");
+finder.oninput=()=>{
+  const term=finder.value.trim().toLowerCase();
+  document.querySelectorAll(".bz-side [data-kind]").forEach(b=>b.hidden=!b.textContent.toLowerCase().includes(term));
+};
 function setKind(k){
   if(k==="google")k="socialc";
   kind=k;
+  if(!document.documentElement.classList.contains("embed"))window.scrollTo(0,0);
+  const selected=[...document.querySelectorAll(".bz-side [data-kind]")].find(b=>b.dataset.kind===k);
+  if(selected)$("tool-title").textContent=selected.textContent;
+  finder.value="";finder.oninput();
   document.querySelectorAll(".bz-nav").forEach(x=>x.classList.toggle("on",x.dataset.kind===k));
   document.querySelectorAll("#formbox>.form").forEach(f=>f.hidden=f.id!=="f-"+k);
   $("formbox").classList.toggle("is-campaign",k==="runadsgen");
@@ -59,7 +71,7 @@ function setKind(k){
   if(k==="socialc")loadSocial().catch(e=>{$("msg").textContent=e.message});
 }
 document.querySelectorAll(".bz-nav").forEach(b=>b.onclick=()=>setKind(b.dataset.kind));
-document.addEventListener("bz-goto",e=>{setKind(e.detail.kind);window.scrollTo({top:0,behavior:"smooth"})});
+document.addEventListener("bz-goto",e=>{setKind(e.detail.kind);window.scrollTo({top:0,behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"instant":"smooth"})});
 $("a-store").onchange=()=>{const a=$("a-store").value==="android";$("a-manual").hidden=!a;$("a-ios").hidden=a};
 const num=i=>parseFloat($(i).value)||0;
 
@@ -138,7 +150,7 @@ function busy(on){
 function show(r,scroll){
   let t=tabOf(r.kind);if(t==="google")t="socialc";session[t]=r;
   if(t!==kind){setKind(t)}else{current=r;renderReport($("result"),r,hist)}
-  if(scroll)$("result").scrollIntoView({behavior:"smooth"});
+  if(scroll)$("result").scrollIntoView({behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"instant":"smooth"});
 }
 $("run").onclick=async()=>{
   const b=collect();if(!b)return;
@@ -179,7 +191,7 @@ function renderOpt(res){
       n.appendChild(publishBtn("Use in Publish",()=>({title:t.ta.value,caption:(d.ta.value+((hs.ta.value||"").trim()?"\n\n"+hs.ta.value.trim():"")).trim(),topic:$("o-topic").value})));
     }else noApply(n,"ficx can't post to this platform or edit this item yet. Copy the text above.");
     box.appendChild(n)}
-  box.scrollIntoView({behavior:"smooth"});
+  box.scrollIntoView({behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"instant":"smooth"});
 }
 // YouTube rejects the whole upload (400) for text it doesn't accept, so trim to its rules first.
 const ytClean=s=>String(s||"").replace(/[<>]/g,"");
@@ -303,15 +315,15 @@ onAuthStateChanged(auth,async u=>{
   try{WS=await initWorkspace("dashboard",{embed:embedded});if(!WS)return}catch(e){console.error(e)}
   if(!embedded&&WS){
     const phone=matchMedia("(max-width:760px)");
+    const top=add(h("header","ma-top fx-analytics"),workspaceControl(WS,"All companies"));
+    if(WS.active)offeringControl(top,WS.active);
+    document.body.prepend(top);
     const layout=()=>{
       if(phone.matches){
-        $("ws-top")?.remove();document.body.classList.remove("ws-on");
         analyticsPhone(WS);
       }else{
-        document.querySelector(".fx-analytics")?.remove();
         document.querySelector(".ma-tabs")?.remove();
         document.querySelector(".fx-popup:has(.bz-side)")?.close();
-        mountTopBar(WS);
       }
     };
     phone.onchange=layout;layout();
@@ -372,9 +384,7 @@ if(document.documentElement.classList.contains("embed")){
 
 function analyticsPhone(ws){
   const bar=h("nav","ma-tabs"),side=document.querySelector(".bz-side");
-  const top=add(h("header","ma-top fx-analytics"),workspaceControl(ws,"All companies"));
-  if(ws.active)offeringControl(top,ws.active);
-  document.body.prepend(top);document.body.append(bar);
+  document.body.append(bar);
   tabs(bar,ws.mode==="ficx"?"home":"",key=>{
     if(key==="create"){document.querySelector('[data-kind="publish"]').click();return}
     if(key==="menu"){

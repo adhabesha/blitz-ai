@@ -1,7 +1,7 @@
 .fx-dashboard,.sales-body{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
 .fx-dashboard{gap:24px}
 .fx-dashboard :is(h1,h2,p){margin:0}
-.fx-dashboard h1{font-size:32px;font-weight:650;letter-spacing:-.04em}
+.fx-dashboard h1{line-height:1.5;font-size:32px;font-weight:650;letter-spacing:-.04em}
 .fx-dashboard h2,.fx-dashboard .fx-switch{font-size:20px;letter-spacing:-.025em;font-weight:620}
 .sales-bar,.fx-filters{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .sales-bar>.fx-row{gap:12px}

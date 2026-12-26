@@ -109,7 +109,7 @@ export function phoneApp(X){
       sec("New leads to contact",nl.map(x=>card("leads",x)),()=>{S.ma=S.ma||{};S.ma.crm="leads";S.ma.f="new";go("crm")});
       const hot=A(S.data.deals).filter(x=>!["won","lost"].includes(x.stage)).sort((a,c)=>(c.value||0)-(a.value||0)).slice(0,5);
       sec("Biggest open deals",hot.map(x=>card("deals",x)),()=>{S.ma=S.ma||{};S.ma.crm="deals";go("crm")});
-      if(!b.querySelector(".ma-sec")&&!can("reports","v"))b.appendChild(empty("Nothing here yet","Leads, deals and tasks you add will show up on this screen. Tap + to start."))};
+      if(!b.querySelector(".ma-sec")&&!can("reports","v"))b.appendChild(empty("Nothing here yet","Leads, deals and tasks you add will show up on this screen. Tap Create to start."))};
     scr.reload();return scr}
 
   function globalSearch(){
@@ -124,18 +124,30 @@ export function phoneApp(X){
   // ---------------------------------------------------------------- CRM (Leads / Deals / Contacts / Companies)
   function crm(){
     const ents=["leads","deals","contacts","companies"].filter(e=>can(e,"v"));S.ma=S.ma||{};if(!ents.includes(S.ma.crm))S.ma.crm=ents[0];
-    const scr=screen("CRM");const seg=h("div","ma-seg");scr.top.after(seg);
+    const scr=screen("Leads");const seg=h("div","ma-seg");scr.top.after(seg);
     const bar=h("div","ma-filter"),q=mk("input",{placeholder:"Search…",type:"search"});q.className="ma-search";const chips=h("div","ma-chips"),sum=h("div","ma-sum"),list=h("div","ma-list2");add(bar,q,chips);add(scr.body,bar,sum,list);
     let limit=40;
-    const draw=()=>{const e=S.ma.crm,spec=ENT[e];seg.innerHTML="";for(const k of ents){const b=h("button","ma-segb"+(k===e?" on":""),label(ENT[k].one)+"s");b.type="button";b.onclick=()=>{if(S.ma.crm!==k){S.ma.crm=k;S.ma.f="all";limit=40;q.value="";scr.reload()}};seg.appendChild(b)}
+    const draw=()=>{const e=S.ma.crm,spec=ENT[e];scr.title.textContent=label(e);seg.innerHTML="";for(const k of ents){const b=h("button","ma-segb"+(k===e?" on":""),label(k));b.type="button";b.onclick=()=>{if(S.ma.crm!==k){S.ma.crm=k;S.ma.f="all";limit=40;q.value="";scr.reload()}};seg.appendChild(b)}
       const items=A(S.data[e]),f=S.ma.f||"all",t=q.value.trim().toLowerCase(),key=spec.key;
-      chips.innerHTML="";const cs=[["all","All"],["my","Mine"]];if(key)for(const s of spec.stages())cs.push([s,label(s)]);
-      for(const[k,l]of cs){const n=k==="all"?items.length:k==="my"?items.filter(x=>x.ownerUid===S.me.me.uid).length:items.filter(x=>x[key]===k).length;const c=h("button","ma-chip"+(f===k?" on":""),l+" "+n);c.type="button";if(key&&k!=="all"&&k!=="my")c.style.setProperty("--c",stc(k));c.onclick=()=>{S.ma.f=k;limit=40;draw()};chips.appendChild(c)}
+      chips.replaceChildren();
+      for(const [value,title] of [["all","All"],["my","Mine"]]){
+        const n=value==="all"?items.length:items.filter(x=>x.ownerUid===S.me.me.uid).length;
+        const b=h("button","ma-chip"+(f===value?" on":""),title+" "+n);
+        b.onclick=()=>{S.ma.f=value;limit=40;draw()};chips.append(b);
+      }
+      if(key){
+        const picker=mk("select",{ariaLabel:"Filter by "+key});
+        picker.add(new Option(e==="deals"?"All stages":"All statuses","all"));
+        for(const stage of spec.stages())picker.add(new Option(label(stage)+" ("+items.filter(x=>x[key]===stage).length+")",stage));
+        picker.value=f==="my"?"all":f;
+        picker.onchange=()=>{S.ma.f=picker.value;limit=40;draw()};
+        chips.append(picker);
+      }
       const rs=items.filter(x=>(f==="all"||(f==="my"?x.ownerUid===S.me.me.uid:x[key]===f))&&(!t||JSON.stringify(Object.values(x)).toLowerCase().includes(t))).sort((a,c)=>new Date(c.updatedAt||c.createdAt||0)-new Date(a.updatedAt||a.createdAt||0));
-      sum.textContent=rs.length+" "+(rs.length===1?spec.one:spec.one+"s")+(e==="deals"||e==="leads"?" · "+money(rs.reduce((a,x)=>a+(x.value||0),0)):"");
+      sum.textContent=rs.length+" "+(rs.length===1?spec.one:e)+(e==="deals"||e==="leads"?" · "+money(rs.reduce((a,x)=>a+(x.value||0),0)):"");
       list.innerHTML="";for(const r of rs.slice(0,limit))list.appendChild(card(e,r));
       if(rs.length>limit){const m=h("button","ma-more","Show more");m.type="button";m.onclick=()=>{limit+=40;draw()};list.appendChild(m)}
-      if(!rs.length)list.appendChild(empty("Nothing here yet",can(e,"c")?"Tap + to add a "+spec.one+".":""))};
+      if(!rs.length)list.appendChild(empty("Nothing here yet",can(e,"c")?"Tap Create to add a "+spec.one+".":""))};
     q.oninput=()=>{limit=40;draw()};
     scr.reload=async()=>{const e=S.ma.crm;list.innerHTML="";list.appendChild(h("div","ma-load","Loading…"));try{await Promise.all([load(e),load("contacts"),load("companies")].map(p=>p.catch(()=>[])));draw()}catch(x){list.innerHTML="";ER(list,x.message)}};
     scr.onshow=()=>{S.data[S.ma.crm]?draw():scr.reload()};scr.reload();return scr}
@@ -156,14 +168,14 @@ export function phoneApp(X){
       try{await api("POST","/api/crm/save?e="+e,o);S.data[e]=null;toast(isNew?"Created":"Saved");if(isNew){back()}else{Object.assign(rec,o);dirty=false;drawHdr();scr.title.textContent=rec.title||rec.name||"";show_("overview")}}catch(x){toast(x.message)}sv.disabled=false};
     const setStage=async s=>{if(e==="leads"&&s==="converted"){if(rec)convertLead(rec);return}let lr;if(s==="lost"&&e==="deals"){lr=prompt("Why was this deal lost? (optional)");if(lr===null)return}cur=s;drawHdr();
       if(rec&&can(e,"e")){try{const o={id:rec.id,[spec.key]:s};if(lr!=null)o.lostReason=lr;await api("POST","/api/crm/save?e="+e,o);rec[spec.key]=s;S.data[e]=null;toast("Moved to "+label(s))}catch(x){toast(x.message)}}};
-    function drawHdr(){if(!hdr){hdr=h("div","ma-rh");body.prepend(hdr)}hdr.innerHTML="";const nm=(rec&&(rec.title||rec.name))||(f.get()[spec.fields()[0].k])||"";
+    function drawHdr(){if(!hdr){hdr=h("div","ma-rh fx-glass");body.prepend(hdr)}hdr.innerHTML="";const nm=(rec&&(rec.title||rec.name))||(f.get()[spec.fields()[0].k])||"";
       const top=h("div","ma-rh1");add(top,av(nm||"?",spec.key?stc(cur):null),(()=>{const d=h("div","ma-rht");add(d,h("h2",null,nm||"New "+spec.one),h("p",null,rec?subOf(e,rec):""));return d})());hdr.appendChild(top);
       const meta=h("div","ma-rm");if(spec.key){const sp=h("button","ma-stage-btn");sp.type="button";sp.style.setProperty("--c",stc(cur));sp.append(label(cur||"Choose stage")+" ▾");if(rec&&!can(e,"e"))sp.disabled=true;sp.onclick=()=>sheet("Stage",b=>{const g=h("div","ma-list");for(const s of spec.stages()){const r=h("button","ma-row"+(s===cur?" on":""));r.type="button";const d=h("span","ma-dot");d.style.background=stc(s);add(r,d,h("b",null,label(s)));r.onclick=()=>{closeSheet();setStage(s)};g.appendChild(r)}b.appendChild(g)});meta.appendChild(sp)}
       if(rec&&rec.value)meta.appendChild(h("b","ma-val",money(rec.value)));hdr.appendChild(meta);
       if(rec){const ph=phoneOf(e,rec),em=emailOf(e,rec),ac=h("div","ma-acts"),nm2=rec.name||rec.title;
         const A1=(ic,t,href,fn,dis)=>{const a=h(href?"a":"button","ma-act"+(dis?" dis":""));if(href){a.href=href;if(href.startsWith("http")){a.target="_blank";a.rel="noopener"}}else a.type="button";add(a,icon(ic,21),h("span",null,t));if(fn)a.onclick=fn;return a};
         ac.appendChild(A1("phone","Call",ph?"tel:"+clean(ph):null,()=>{ph?logAct(e,rec.id,"call","Call started from the CRM ("+ph+")"):toast("No phone number yet")},!ph));
-        ac.appendChild(A1("send","WhatsApp inbox",null,()=>go("chats")));
+        ac.appendChild(A1("send","WhatsApp",null,()=>go("chats")));
         ac.appendChild(A1("send","Email",em?"mailto:"+em:null,()=>{em?logAct(e,rec.id,"email","Email opened from the CRM"):toast("No email yet")},!em));
         if(can("tasks","c"))ac.appendChild(A1("check","Task",null,()=>newTask({relType:e,relId:rec.id,relName:nm2||"",assigneeUid:rec.ownerUid||S.me.me.uid})));
         hdr.appendChild(ac);
@@ -186,8 +198,8 @@ export function phoneApp(X){
       if(e==="companies"){push2("Website",cur2.website);push2("Industry",cur2.industry);push2("City",cur2.city);push2("Size",cur2.size)}
       push2("Responsible",ownerName(cur2.ownerUid));push2("Created",date(cur2.createdAt));
       if(A(cur2.tags).length)push2("Tags",cur2.tags.join(", "));
-      const c=h("div","ma-facts");for(const[l,v]of rows){const r=h("div","ma-fact");add(r,h("small",null,l),h("span",null,v));c.appendChild(r)}pane.appendChild(c);
-      if(cur2.notes){const n=h("div","ma-note");add(n,h("small",null,"Comments"),h("p",null,cur2.notes));pane.appendChild(n)}
+      const c=h("div","ma-facts fx-glass");for(const[l,v]of rows){const r=h("div","ma-fact");add(r,h("small",null,l),h("span",null,v));c.appendChild(r)}pane.appendChild(c);
+      if(cur2.notes){const n=h("div","ma-note fx-glass");add(n,h("small",null,"Comments"),h("p",null,cur2.notes));pane.appendChild(n)}
       const nx=h("div","ma-hint");nx.textContent="Tap Details to edit, or Activity to log a call, note or meeting.";pane.appendChild(nx)}
     async function activity(){let mode="note";
       if(can(e,"e")){const comp=h("div","ma-comp"),ch=h("div","ma-chips");
@@ -217,16 +229,18 @@ export function phoneApp(X){
     const draw=()=>{const t=today(),mode=S.ma.tm||"today";seg.innerHTML="";for(const[k,l]of[["today","Today"],["open","Open"],["overdue","Overdue"],["done","Done"]]){const b=h("button","ma-segb"+(k===mode?" on":""),l);b.type="button";b.onclick=()=>{S.ma.tm=k;draw()};seg.appendChild(b)}
       const mine=A(S.data.tasks).filter(x=>x.assigneeUid===S.me.me.uid||!x.assigneeUid||can("team","v"));
       const rs=mine.filter(x=>mode==="done"?x.done:mode==="today"?!x.done&&x.due&&x.due<=t:mode==="overdue"?!x.done&&x.due&&x.due<t:!x.done).sort((a,c)=>(a.due||"9")<(c.due||"9")?-1:1);
-      list.innerHTML="";for(const r of rs)list.appendChild(taskRow(r));if(!rs.length)list.appendChild(empty(mode==="today"?"Nothing due today":"Nothing here","Tap + to add a task."))};
+      list.innerHTML="";for(const r of rs)list.appendChild(taskRow(r));if(!rs.length)list.appendChild(empty(mode==="today"?"Nothing due today":"Nothing here","Tap Create to add a task."))};
     scr.reload=async()=>{list.innerHTML="";list.appendChild(h("div","ma-load","Loading…"));try{await load("tasks");draw()}catch(x){list.innerHTML="";ER(list,x.message)}};
     scr.onshow=()=>{S.data.tasks?draw():scr.reload()};scr.reload();return scr}
 
   // ---------------------------------------------------------------- CHATS
   function chats(){
-    const scr=screen("Chats");const list=h("div","ma-list2");const aw=h("button","bz-btn","AI auto-reply setup");aw.onclick=()=>window.aiWizard(api);scr.body.appendChild(aw);scr.body.appendChild(list);let data=[];
+    const scr=screen("Inbox");const list=h("div","ma-list2");const aw=h("button","bz-btn","AI auto-reply setup");aw.onclick=()=>window.aiWizard(api);const search=mk("input",{type:"search",placeholder:"Search conversations",ariaLabel:"Search conversations"});
+    scr.body.append(add(h("div","phone-inbox"),search,aw),list);let data=[];
+    search.oninput=()=>draw();
     const sig=d=>d.map(c=>[c.id,c.updatedAt,A(c.msgs).length,c.status,c.lastError].join(":")).join("|");let last="";
-    const draw=()=>{list.innerHTML="";for(const c of data){const r=h("div","ma-chat"),a=av((c.name||"?"),c.channel==="instagram"?"#d6249f":c.channel==="whatsapp"?"#25a35a":"#1877f2");const lm=A(c.msgs).slice(-1)[0]||{};const m=h("div","ma-cm");add(m,h("b",null,(c.salesAlert?c.salesAlert+" · ":"")+(c.name||"Contact")),h("span",null,lm.t||""));const rt=h("div","ma-cr");add(rt,h("small",null,ago(lm.at)),h("em",null,chatChannel(c)||label(c.channel)));add(r,a,m,rt);r.onclick=()=>conversation(c);list.appendChild(r)}
-      if(!data.length)list.appendChild(empty("No conversations yet","They appear here as soon as someone messages or comments on a connected Page or Instagram account."))};
+    const draw=()=>{list.innerHTML="";for(const c of data){if(![c.name,c.channel,chatChannel(c),A(c.msgs).at(-1)?.t].join(" ").toLowerCase().includes(search.value.toLowerCase().trim()))continue;const r=h("button","ma-chat"),a=av((c.name||"?"),c.channel==="instagram"?"#d6249f":c.channel==="whatsapp"?"#25a35a":"#1877f2");const lm=A(c.msgs).slice(-1)[0]||{};const m=h("div","ma-cm");add(m,h("b",null,(c.salesAlert?c.salesAlert+" · ":"")+(c.name||"Contact")),h("span",null,lm.t||""));const rt=h("div","ma-cr");add(rt,h("small",null,ago(lm.at)),h("em",null,chatChannel(c)||label(c.channel)));add(r,a,m,rt);r.onclick=()=>conversation(c);list.appendChild(r)}
+      if(data.length&&!list.childElementCount)list.append(empty("No matching conversations"));if(!data.length)list.appendChild(empty("No conversations yet","They appear here as soon as someone messages or comments on a connected Page or Instagram account."))};
     scr.reload=async()=>{try{data=A((await api("GET","/api/crm/chats")).chats);last=sig(data);draw()}catch(x){list.innerHTML="";ER(list,x.message)}};
     const tm=setInterval(async()=>{if(!document.body.contains(scr.root)){clearInterval(tm);return}if(scr.root.hidden||document.hidden)return;try{const d=A((await api("GET","/api/crm/chats")).chats);if(sig(d)!==last){data=d;last=sig(d);draw()}}catch(x){}},5000);
     scr.onshow=()=>scr.reload();scr.reload();return scr}

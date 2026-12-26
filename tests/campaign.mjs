@@ -366,6 +366,32 @@ try{
   await page.keyboard.press("Escape");
   await page.locator('.ma-tab[data-k="menu"]').click();
   await page.locator('.fx-popup [data-kind="website"]').click();
+  await page.evaluate(async()=>{
+    const {renderReport}=await import("/static/report.js");
+    const data={target:"Demo data",kind:"website",pages:[{id:"fixes",title:"Fixes"},{id:"audit",title:"Audit"}],checks:[{status:"pass",category:"Speed",name:"Load time",value:"1s"}]};
+    sessionStorage.setItem("bz-page-website","fixes");
+    renderReport(document.querySelector("#result"),data,[]);
+  });
+  await page.locator(".stack-table td[data-column=Check]").waitFor();
+  await page.getByLabel("Report section").selectOption("audit");
+  await page.getByLabel("Report section").selectOption("fixes");
+  await page.locator('.ma-tab[data-k="create"]').click();
+  await page.locator('.post-compose').waitFor();
+  await page.evaluate(()=>window.scrollTo(0,0));
+  if(process.env.PREVIEW)await page.screenshot({path:process.env.PREVIEW+"/publish-390.png"});
+  await page.locator(".post-tools summary").click();
+  await page.locator(".post-tools input").first().fill("Trial");
+  await page.locator(".post-destinations").waitFor();
+  assert(await page.locator(".post-layout").evaluate(n=>n.scrollWidth<=n.clientWidth+1), "Publishing form overflow");
+  await page.locator('.ma-tab[data-k="menu"]').click();
+  await page.getByLabel("Find a tool").fill("Optimizer");
+  await page.locator('.fx-popup [data-kind="optimizer"]').click();
+  await page.locator("#o-title").waitFor();
+  await page.setViewportSize({width:1280,height:880});
+  await page.locator('[data-kind="publish"]').click();
+  assert.equal(await page.locator(".post-tools input").first().inputValue(),"Trial");
+  await page.evaluate(()=>window.scrollTo(0,0));
+  if(process.env.PREVIEW)await page.screenshot({path:process.env.PREVIEW+"/publish-1280.png"});
   assert.deepEqual(errors,[]);
   console.log("Passed desktop and mobile campaign flow, company isolation and spending checks.");
 }catch(e){

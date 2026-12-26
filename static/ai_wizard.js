@@ -3,7 +3,8 @@ window.aiWizard = async function (api) {
   const el = (tag, text, style) => { const n = document.createElement(tag); if (text) n.textContent = text; if (style) n.style.cssText = style; return n };
   const link = (text, href) => { const a = el("a", text + " ↗", "display:block;margin:8px 0;color:#4b8dff"); a.href = href; a.target = "_blank"; a.rel = "noopener"; return a };
   const field = "width:100%;box-sizing:border-box;padding:10px;margin:8px 0;font:inherit";
-  const box = el("dialog", "", "width:min(560px,94vw);max-height:90vh;overflow:auto;border:0;border-radius:14px;padding:20px");
+  const box = el("dialog");
+  box.className="fx-glass fx-popup setup-wizard";
   document.body.appendChild(box);
   box.onclose = () => box.remove();
   let st = {}, wa = {};
@@ -231,13 +232,15 @@ window.aiWizard = async function (api) {
   function draw() {
     box.innerHTML = "";
     const [title, fill] = steps[step], p = el("div");
-    box.append(el("small", "Step " + (step + 1) + " of " + steps.length), el("h3", title), p);
+    const progress=el("progress");progress.max=steps.length;progress.value=step+1;progress.setAttribute("aria-label","Setup progress");
+    box.append(progress,el("small", "Step " + (step + 1) + " of " + steps.length), el("h3", title), p);
     if (!companyMode) box.append(el("p","Select a company you manage for the full company setup."));
     fill(p);
     box.scrollTop=0;
     const nav = el("div", "", "display:flex;justify-content:space-between;margin-top:16px");
     const back = el("button", "Back"), close = el("button", "Close"), next = el("button", "Next");
     back.disabled = !step; next.disabled = step === steps.length - 1;
+    nav.className="setup-actions";next.className="bz-btn";
     nav.style.flexWrap="wrap";
     const move = index => async () => {
       box.inert=true;

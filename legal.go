@@ -21,8 +21,8 @@ func legalPage(w http.ResponseWriter, r *http.Request, title, body string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "public, max-age=3600")
 	fmt.Fprintf(w, `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>%s – %s</title>
-<style>body{font:16px/1.65 Inter,system-ui,sans-serif;max-width:780px;margin:40px auto;padding:0 18px;color:#0e1834}h1{font-size:30px}h2{margin-top:30px;font-size:19px}a{color:#b84a18}small{color:#4f5f80}</style></head><body>
-<h1>%s</h1><small>Last updated: 1 November 2026</small>%s</body></html>`, html.EscapeString(app), title, title, body)
+<link rel="stylesheet" href="/static/glass.css"><link rel="stylesheet" href="/static/screens.css"><script>document.documentElement.dataset.theme=localStorage.getItem("bz-theme")||"light"</script></head><body class="bz public-page"><article class="fx-glass"><a class="fx-brand" href="/"><img src="/static/ficx-symbol.svg" alt="">ficx</a>
+<h1>%s</h1><small>Last updated: 1 November 2026</small>%s</article></body></html>`, html.EscapeString(app), title, title, body)
 }
 
 func (s *server) privacyPage(w http.ResponseWriter, r *http.Request) {

@@ -9,12 +9,13 @@ export async function marketing(view,nav,canWrite){
   role.setAttribute("aria-label","Marketing role");
   Object.assign(brief,{rows:4,maxLength:4000,placeholder:"Describe the goal and include any facts or results the team should use."});
   brief.style.width="100%";
-  add(bar,role,date,run);
-  add(panel,h("h3",null,"New brief"),brief,bar,hint);
+  add(bar,add(h("label",null,"Team role"),role),add(h("label",null,"Plan for"),date));
+  add(panel,h("h3",null,"New brief"),bar,hint,add(h("label",null,"What should the team create?"),brief),run);
   panel.hidden=!canWrite;
   const refresh=h("button","bz-mini","Refresh");
-  view.replaceChildren(panel,status,add(h("div","crm-row"),h("h3",null,"Shared calendar"),month,refresh),
+  const calendar=add(h("section","calendar"),status,add(h("div","crm-row"),h("h3",null,"Shared calendar"),month,refresh),
     h("p","bz-mut","Dates are for planning. Review each draft before copying it into a tool. Nothing is sent automatically."),list);
+  view.replaceChildren(add(h("div",canWrite?"studio":"studio readonly"),panel,calendar));
   let revision=0;
   async function load(){
     const id=++revision;

@@ -149,13 +149,26 @@ function toolbar(e,state,redraw){
 // ---------------------------------------------------------------- kanban
 function kanban(e){
   const spec=ENT[e],key=spec.key,items=S.data[e],st=S.q[e]=S.q[e]||{};const{bar,pass}=toolbar(e,st,draw);
-  const v=V();v.innerHTML="";v.appendChild(bar);const fun=h("div","bx-funnel"),kan=h("div","crm-kan");v.append(fun,kan);
-  const stages=spec.stages();for(const s of stages){const i=h("i");i.style.background=stc(s);fun.appendChild(i)}
-  function draw(){kan.innerHTML="";const list=items.filter(pass);
-    for(const s of stages){const col=h("div","crm-col"),its=list.filter(d=>d[key]===s),sum=its.reduce((a,d)=>a+(d.value||0),0);
-      const hd=h("div","bx-colh");hd.style.background=stc(s);add(hd,h("b",null,label(s)),h("span","tot",money(sum)),h("small",null,its.length+" "+(its.length===1?spec.one:spec.one+"s")));col.appendChild(hd);
-      if(can(e,"c")&&s!=="converted"){const q=h("button","bx-quick","+");q.onclick=()=>{const w=h("div","bx-quickf"),i=mk("input",{placeholder:e==="deals"?"Deal name":"Lead name"}),ok=h("button","bz-mini","Add");w.append(i,ok);q.replaceWith(w);i.focus();const go=async()=>{if(!i.value.trim())return;try{await quick(e,{[e==="deals"?"title":"name"]:i.value.trim(),[key]:s,ownerUid:S.me.me.uid,source:"manual"});await load(e,true);show(e)}catch(x){alert(x.message)}};ok.onclick=go;i.onkeydown=ev=>{if(ev.key==="Enter")go()}};col.appendChild(q)}
-      for(const d of its){const c=h("div","crm-card");c.style.setProperty("--st",stc(s));c.draggable=can(e,"e");
+  const v=V();v.innerHTML="";v.appendChild(bar);const focus=h("select"),kan=h("div","crm-kan");
+  focus.setAttribute("aria-label","Focus on stage");
+  const stages=spec.stages();
+  focus.add(new Option("All stages",""));
+  for(const stage of stages)focus.add(new Option(label(stage),stage));
+  focus.onchange=draw;bar.append(focus);v.append(kan);
+  function draw(){
+    kan.innerHTML="";
+    const list=items.filter(pass);
+    kan.classList.toggle("focused",!!focus.value);
+    for(const s of stages){
+      if(focus.value&&focus.value!==s)continue;
+      const col=h("section","crm-col"),its=list.filter(d=>d[key]===s),sum=its.reduce((a,d)=>a+(d.value||0),0);
+      const hd=h("div","bx-colh");
+      hd.style.setProperty("--stage",stc(s));
+      add(hd,h("b",null,label(s)),h("span","count",its.length));
+      if(sum||e==="deals")hd.append(h("small",null,money(sum)));
+      col.appendChild(hd);
+      if(can(e,"c")&&s!=="converted"){const q=h("button","bx-quick","+ Add "+spec.one);q.onclick=()=>{const w=h("div","bx-quickf"),i=mk("input",{placeholder:e==="deals"?"Deal name":"Lead name"}),ok=h("button","bz-mini","Add");w.append(i,ok);q.replaceWith(w);i.focus();const go=async()=>{if(!i.value.trim())return;try{await quick(e,{[e==="deals"?"title":"name"]:i.value.trim(),[key]:s,ownerUid:S.me.me.uid,source:"manual"});await load(e,true);show(e)}catch(x){alert(x.message)}};ok.onclick=go;i.onkeydown=ev=>{if(ev.key==="Enter")go()}};col.appendChild(q)}
+      for(const d of its){const c=h("button","crm-card");c.style.setProperty("--st",stc(s));c.draggable=can(e,"e");
         const t=h("span","t",d.title||d.name);c.appendChild(t);if(d.value)c.appendChild(h("div","amt",money(d.value)));
         const sub=e==="deals"?[d.contactName,d.companyName].filter(Boolean).join(" · "):[d.company,d.source&&label(d.source)].filter(Boolean).join(" · ");if(sub)c.appendChild(h("div","m",sub));
         const ft=h("div","ft");add(ft,h("span",null,e==="deals"&&d.expectedClose?d.expectedClose:date(d.createdAt)),avatar(d.ownerUid));c.appendChild(ft);
@@ -169,6 +182,7 @@ function kanban(e){
 
 function grid(e,cols,rowFn,opts={}){
   const items=S.data[e],st=S.q[e]=S.q[e]||{};const{bar,pass}=toolbar(e,st,draw);const v=V();v.innerHTML="";
+  const count=h("span","record-count");bar.append(count);
   if(opts.filter){const sel2=mk("select");sel2.appendChild(mk("option",{value:"",textContent:opts.filter.label}));for(const x of opts.filter.opts)sel2.appendChild(mk("option",{value:x,textContent:label(x)}));sel2.value=st.sf||"";sel2.onchange=()=>{st.sf=sel2.value;draw()};bar.appendChild(sel2)}
   bar.appendChild(h("span","sp"));
   if(can(e,"x")){const ex=h("button","bz-mini","Export CSV");ex.onclick=()=>{const rs=cur();csvDownload(e+".csv",cols,rs.map(r=>rowFn(r).map(c=>c instanceof Node?c.textContent:c)))};bar.appendChild(ex)}
@@ -180,6 +194,7 @@ function grid(e,cols,rowFn,opts={}){
     if(can(e,"d")){const d=h("button","bz-mini","Delete");d.onclick=async()=>{if(!confirm("Delete "+sel3.size+" records?"))return;for(const id of sel3)await api("POST","/api/crm/delete?e="+e,{id});S.data[e]=null;await load(e,true);show(e)};b.appendChild(d)}
     bulk.appendChild(b)}
   function draw(){hold.innerHTML="";const rs=cur(),w=h("div","crm-wrap"),t=h("table","crm-t"),hd=h("tr"),all=mk("input",{type:"checkbox"});
+    count.textContent=rs.length+" of "+items.length;
     all.onclick=()=>{rs.forEach(r=>all.checked?sel3.add(r.id):sel3.delete(r.id));draw();drawBulk()};const th0=h("th");th0.appendChild(all);hd.appendChild(th0);
     for(const c of cols)hd.appendChild(h("th",null,c));t.appendChild(h("thead")).appendChild(hd);const tb=h("tbody");
     for(const r of rs){const tr=h("tr","row"),cb=mk("input",{type:"checkbox",checked:sel3.has(r.id)});cb.onclick=ev=>{ev.stopPropagation();cb.checked?sel3.add(r.id):sel3.delete(r.id);drawBulk()};const td0=h("td");td0.appendChild(cb);tr.appendChild(td0);
@@ -232,15 +247,22 @@ const VIEWS={
     overview(V(),{S,money,num,label,nav,can});
   },
   async chats(){
-    setHead("Chats","Messenger, Instagram and WhatsApp conversations, live");const v=V();v.innerHTML="";const aw=h("button","bz-btn","AI auto-reply setup");aw.onclick=()=>aiWizard(api);v.appendChild(aw);let data;try{data=A((await api("GET","/api/crm/chats")).chats)}catch(x){v.appendChild(h("p","bz-err",x.message));return}
+    setHead("Chats","Messenger, Instagram and WhatsApp conversations, live");const v=V();v.innerHTML="";const aw=h("button","bz-btn","AI auto-reply setup");aw.onclick=()=>aiWizard(api);$("acts").append(aw);let data;try{data=A((await api("GET","/api/crm/chats")).chats)}catch(x){v.appendChild(h("p","bz-err",x.message));return}
     if(!data.length){const c=h("section","bz-card");c.appendChild(h("p",null,"No conversations yet. They appear here as soon as someone messages or comments on a connected Page or Instagram account. Connect your Pages first under Lead sources."));v.appendChild(c);return}
-    const box=h("div","bx-chat"),list=h("div","bx-cl"),pane=h("div","bx-ct");box.append(list,pane);v.appendChild(box);
+    const box=h("div","bx-chat"),list=h("div","bx-cl"),pane=h("div","bx-ct");const search=mk("input",{type:"search",placeholder:"Search conversations",ariaLabel:"Search conversations"});
+    const empty=h("p","bz-mut","No matching conversations");empty.hidden=true;
+    search.oninput=()=>{
+      const q=search.value.trim().toLowerCase();
+      for(const item of list.children)item.hidden=!item.textContent.toLowerCase().includes(q);
+      empty.hidden=!!list.querySelector(".bx-ci:not([hidden])");
+    };
+    box.append(add(h("div","thread-list"),search,empty,list),pane);v.appendChild(box);
     const phone=matchMedia("(max-width:760px)");const open=(c,tap)=>{S.chat=c.id;if(tap&&phone.matches){S.chatOpen=true;box.classList.add("mopen")}list.childNodes.forEach(n=>n.classList.toggle("on",n.dataset.id===c.id));pane.innerHTML="";const hd=h("div","bx-ph");hd.style.position="static";const s=h("span",null,label(c.status||"open"));const bk=h("button","bx-back","\u2039");bk.type="button";bk.setAttribute("aria-label","Back to chats");bk.onclick=()=>{S.chatOpen=false;box.classList.remove("mopen")};hd.append(bk,h("h2",null,(c.name||"Contact")+" · "+label(c.channel)),pill(c.status||"open"));
       if(c.flowName)hd.appendChild(h("small","bz-mut","Automation: "+c.flowName));if(c.status==="human"&&can("leads","e")){const r=h("button","bz-mini","Resume automation");r.onclick=async()=>{await api("POST","/api/crm/chat/resume",{id:c.id});show("chats")};hd.appendChild(r)}pane.appendChild(hd);
       const notice=chatNotice(c,pane);notice(c.lastError);
       const m=h("div","bx-cm");for(const x of A(c.msgs)){const b=h("div","bx-b "+x.d);b.append(x.t,h("small",null,ago(x.at)));m.appendChild(b)}pane.appendChild(m);m.scrollTop=m.scrollHeight;
       if(can("leads","e")){const f=h("div","bx-cf"),i=mk("input",{placeholder:"Reply as your team (pauses automations for 24 h)"}),sd=h("button","bz-btn","Send");const go=async()=>{if(sd.disabled||!i.value.trim())return;sd.disabled=true;try{await api("POST","/api/crm/chat/send",{id:c.id,text:i.value});show("chats")}catch(x){notice(x.message);sd.disabled=false}};sd.onclick=go;i.onkeydown=ev=>{if(ev.key==="Enter")go()};f.append(i,sd);pane.appendChild(f)}};
-    for(const c of data){const it=h("div","bx-ci");it.dataset.id=c.id;const a=h("span","bx-av",(c.name||"?")[0].toUpperCase());a.style.background=c.channel==="instagram"?"#d6249f":c.channel==="whatsapp"?"#25a35a":"#1877f2";const t=h("div");add(t,h("b",null,(c.salesAlert?c.salesAlert+" · ":"")+(c.name||"Contact")),chatChannel(c)&&h("small",null,chatChannel(c)),h("small",null,(A(c.msgs).slice(-1)[0]||{}).t||""));add(it,a,t);it.onclick=()=>open(c,1);list.appendChild(it)}
+    for(const c of data){const it=h("button","bx-ci");it.dataset.id=c.id;const a=h("span","bx-av",(c.name||"?")[0].toUpperCase());a.style.background=c.channel==="instagram"?"#d6249f":c.channel==="whatsapp"?"#25a35a":"#1877f2";const t=h("div");add(t,h("b",null,(c.salesAlert?c.salesAlert+" · ":"")+(c.name||"Contact")),chatChannel(c)&&h("small",null,chatChannel(c)),h("small",null,(A(c.msgs).slice(-1)[0]||{}).t||""));add(it,a,t);it.onclick=()=>open(c,1);list.appendChild(it)}
     open(data.find(c=>c.id===S.chat)||data[0]);if(S.chatOpen&&phone.matches)box.classList.add("mopen");
     clearInterval(S.chatTimer);const sig=d=>d.map(c=>[c.id,c.updatedAt,A(c.msgs).length,c.status,c.lastError].join(":")).join("|");let last=sig(data);
     S.chatTimer=setInterval(async()=>{if(S.view!=="chats"||document.hidden){if(S.view!=="chats")clearInterval(S.chatTimer);return}

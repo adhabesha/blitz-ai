@@ -279,15 +279,20 @@ export function renderReport(box,r,hist){
   const pages=(r.pages&&r.pages.length)?r.pages:[{id:"overview",title:"Overview"},{id:"fixes",title:"Fixes & plan"}];
   const shell=h("div","rp"),side=h("aside","rp-side"),main=h("div","rp-main");
   const brand=h("div","rp-brand");add(brand,h("b",null,r.target),h("small",null,r.kind.replace("_"," ")));side.appendChild(brand);
+  const select=h("select","report-section");
+  select.setAttribute("aria-label","Report section");
+  for(const p of pages)select.add(new Option(p.title,p.id));
+  side.append(select);
+  select.onchange=()=>showPage(select.value);
   const btns=[];
   const showPage=id=>{
-    destroyCharts();main.innerHTML="";btns.forEach(b=>b.classList.toggle("on",b.dataset.p===id));
+    select.value=id;destroyCharts();main.innerHTML="";btns.forEach(b=>b.classList.toggle("on",b.dataset.p===id));
     try{sessionStorage.setItem("bz-page-"+r.kind,id)}catch(e){}
     if(id==="overview")overview(main,r,hist);else if(id==="fixes")fixes(main,r);else generic(main,r,id);
   };
   for(const p of pages){const b=h("button","rp-nav");b.dataset.p=p.id;b.appendChild(icon(PAGE_ICON[p.id]||"grid",18));b.appendChild(h("span",null,p.title));b.onclick=()=>showPage(p.id);side.appendChild(b);btns.push(b)}
   const pr=h("button","bz-btn ghost rp-print","Print / save PDF");pr.onclick=()=>window.print();side.appendChild(pr);
   add(shell,side,main);box.appendChild(shell);
-  let start="overview";try{const s=sessionStorage.getItem("bz-page-"+r.kind);if(s&&pages.some(p=>p.id===s))start=s}catch(e){}
+  let start=pages.some(p=>p.id==="overview")?"overview":pages[0].id;try{const s=sessionStorage.getItem("bz-page-"+r.kind);if(s&&pages.some(p=>p.id===s))start=s}catch(e){}
   showPage(start);
 }

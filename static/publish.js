@@ -29,7 +29,7 @@ export function mountPublish(root,a,hooks){
   workspace=hooks;
   auth=a;root.innerHTML="";
   const w=h("div","wide");root.appendChild(w);
-  w.appendChild(h("p","bz-mut","One upload, many platforms. Pick what you are posting, choose the platforms, and ficx sends it to each connected account."));
+  w.appendChild(h("p","bz-mut","Choose a format, add your media and select where to publish."));
   ui.seg=h("div","seg3");
   for(const[k,t]of Object.entries(TYPES)){const b=h("button",null,t.label);b.dataset.t=k;b.onclick=()=>{type=k;file=null;meta=null;ui.file.value="";ui.prev.innerHTML="";drawType()};ui.seg.appendChild(b)}
   ui.hint=h("p","bz-mut");
@@ -63,7 +63,6 @@ export function mountPublish(root,a,hooks){
   ui.when=h("input");ui.when.type="datetime-local";ui.when.onchange=drawPlats;
   ui.priv=h("select");for(const v of["private","unlisted","public"]){const o=h("option",null,v==="private"?"private (safest)":v);o.value=v;ui.priv.appendChild(o)}
   const lab=(t,el)=>{const l=h("label",null,t);l.style.display="block";l.style.marginTop="12px";l.appendChild(el);return l};
-  const f=h("div","form");add(f,lab("Title",ui.title),lab("YouTube visibility",ui.priv),lab("Schedule (optional): ficx uploads at this time",ui.when));
   ui.go=h("button","bz-btn","Publish");ui.go.onclick=submit;
   ui.paused=h("button","bz-btn ghost","Create paused ad campaign");ui.paused.title="Send this title, caption and media choice to the Run ads launcher. The campaign is always created PAUSED.";
   ui.paused.onclick=()=>{const draft={name:ui.title.value.trim()||ui.topic.value.trim()||"Paused social ad",head:(ui.title.value||"").slice(0,40),prim:(ui.cap.value||"").slice(0,125),desc:"",topic:ui.topic.value||ui.title.value||"",link:lastPageLink||"",objective:"traffic"};
@@ -72,11 +71,19 @@ export function mountPublish(root,a,hooks){
   const shareWA=async()=>{const t=((ui.title.value?ui.title.value+"\n\n":"")+ui.cap.value).trim();if(!t&&!file){ui.msg.textContent="Choose a file or write a caption first.";return false}
     try{if(file&&navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],text:t});return true}}catch(e){if(e&&e.name==="AbortError")return false}
     window.open("https://wa.me/?text="+encodeURIComponent(t),"_blank","noopener");ui.msg.textContent="Your browser cannot attach the file for you. WhatsApp opened with the text: attach the video or photo in the group yourself.";return true};
-  ui.wa=h("button","bz-btn ghost","Share to a WhatsApp group");ui.wa.style.marginLeft="8px";ui.wa.title="Opens your share window with the video or photo and caption. Pick WhatsApp, then the group.";ui.wa.onclick=shareWA;
-  ui.waChk=document.createElement("input");ui.waChk.type="checkbox";const wl=h("label","pub-wa");wl.style.cssText="display:flex;gap:8px;align-items:center;margin:8px 0";add(wl,ui.waChk,h("span",null,"Also share to a WhatsApp group when I press Publish (not for scheduled posts: a person has to tap send in WhatsApp)"));
+  ui.wa=h("button","bz-btn ghost","Share to a WhatsApp group");ui.wa.title="Opens your share window with the video or photo and caption. Pick WhatsApp, then the group.";ui.wa.onclick=shareWA;
+  ui.waChk=document.createElement("input");ui.waChk.type="checkbox";const wl=h("label","pub-wa");wl.style.cssText="display:flex;gap:8px;align-items:center;margin:8px 0";add(wl,ui.waChk,h("span",null,"Open WhatsApp when I publish. I will choose the group and tap Send. Available for immediate posts only."));
   ui.go.onclick=async()=>{if(ui.waChk.checked&&!ui.when.value)shareWA();submit()};
   ui.msg=h("p","bz-mut");ui.bar=h("div","pubbar");ui.barI=h("i");ui.bar.appendChild(ui.barI);ui.bar.hidden=true;ui.jobs=h("div","pub-jobs");ui.sched=h("div","pub-sched");
-  add(w,ui.seg,ui.hint,lab("File",ui.file),ui.prev,f,lab("Caption / description",ui.cap),lab("Topic for AI (optional)",ui.topic),lab("Audience / location (optional)",ui.region),lab("Hashtag limit",ui.hc),ui.ai,ui.opt,ui.per,ui.win,ui.winres,ui.viral,ui.chk,h("h4",null,"Post to"),ui.plats,ui.tt,wl,ui.go,ui.paused,ui.wa,ui.bar,ui.msg,ui.jobs,ui.sched);
+  const compose=h("section","post-compose"),destinations=h("section","post-destinations");
+  const tools=h("details","post-tools");
+  add(tools,h("summary",null,"AI writing and research"),lab("Topic",ui.topic),lab("Audience or location",ui.region),
+    lab("Hashtag limit",ui.hc),ui.ai,ui.opt,ui.per,ui.win,ui.winres,ui.viral,ui.chk);
+  add(compose,h("h3",null,"Compose"),ui.seg,ui.hint,lab("File",ui.file),ui.prev,
+    lab("Title",ui.title),lab("Caption or description",ui.cap),tools);
+  add(destinations,h("h3",null,"Post to"),ui.plats,ui.tt,wl,lab("YouTube visibility",ui.priv),
+    lab("Schedule upload (optional)",ui.when),ui.go,ui.paused,ui.wa,ui.bar,ui.msg);
+  add(w,add(h("div","post-layout"),compose,destinations),ui.jobs,ui.sched);
   drawType();
   setTimeout(()=>{refresh().catch(()=>{})},0); // also load connections right away, in case the tab was opened before this page finished loading
   return refresh;

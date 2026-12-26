@@ -38,3 +38,17 @@ Stop after each stage for approval.
 1. Design system, navigation and dashboard. Run locally. Show light and dark screenshots on desktop and at 390px.
 2. Redesign all remaining screens.
 3. Make an installable PWA and Android APK with free tools such as Capacitor and GitHub Actions. Specify the APK server address and any remaining deployment work.
+
+## Stage 2 review
+
+The screenshots show local Chrome sessions with simulated accounts and example records. No posts, messages or payments were sent.
+
+| Screen | Desktop | Phone at 390px |
+| --- | --- | --- |
+| Homepage | [Light](screens/landing-1280.png) | [Dark](screens/landing-390.png) |
+| Sign in | [Light](screens/login-1280.png) | [Dark](screens/login-390.png) |
+| Leads | [Board](screens/leads-1280.png) | [List](screens/leads-390.png) and [record](screens/record-390.png) |
+| Inbox | [Conversation](screens/inbox-1280.png) | [Search](screens/inbox-390.png) |
+| Publishing | [Compose and schedule](screens/publish-1280.png) | [Compose](screens/publish-390.png) |
+
+Company lead pages retain the company's selected colors, type style and layout. The local checks covered common desktop and mobile flows. Live accounts, packaged desktop builds and physical devices were outside these checks.
