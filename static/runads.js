@@ -14,13 +14,18 @@ export function mountRunAds(root,a,perf,hooks){
   ui.gender=h("select");for(const[v,l]of[["all","All genders"],["female","Women"],["male","Men"]]){const o=h("option",null,l);o.value=v;ui.gender.appendChild(o)}
   ui.budget=inp("Daily budget","number");ui.days=inp("Days (default 7)","number");ui.topic=inp("What are you advertising? (for AI copy)");
   ui.ai=h("button","bz-btn ghost","Write headline and text with AI");ui.go=h("button","bz-btn","Create campaign (paused)");ui.msg=h("p","bz-mut");ui.out=h("div");
+  ui.organic=h("button","bz-btn ghost","Post organic test first");
+  ui.organic.title="Open Publish to all with this ad copy. Organic posts reveal the hook and audience without paid spend.";
   ui.ai.onclick=async()=>{if(!ui.topic.value.trim()){ui.msg.textContent="Type what you are advertising first.";return}
     ui.ai.disabled=true;ui.msg.textContent="Writing…";try{const r=await api("POST","/api/optimize",{platform:"instagram",topic:ui.topic.value});const o=r.result||{};ui.head.value=((o.titles||[])[0]||"").slice(0,40);ui.prim.value=(o.hooks&&o.hooks[0]||o.description||"").slice(0,125);ui.msg.textContent="Review and edit the text."}catch(e){ui.msg.textContent=e.message}ui.ai.disabled=false};
   ui.go.onclick=create;
+  ui.organic.onclick=()=>{const draft={name:ui.name.value.trim()||"Organic ad test",head:ui.head.value,prim:ui.prim.value,desc:ui.desc.value,topic:ui.topic.value,cta:ui.cta.value,link:ui.link.value,objective:ui.obj.value};
+    if(workspace){workspace.use(draft,"post");return}
+    window.__bzAdDraft=draft;document.dispatchEvent(new CustomEvent("bz-goto",{detail:{kind:"publish"}}))};
   ui.acct.onchange=()=>workspace?.account(ui.acct.value);
   const f=h("div","form");add(f,lab("Ad account",ui.acct),lab("Campaign name",ui.name),lab("Goal",ui.obj),lab("Website address (https)",ui.link,"wide"),lab("AI topic",ui.topic,"wide"),lab("Headline",ui.head),lab("Description",ui.desc),lab("Button",ui.cta),lab("Primary text",ui.prim,"wide"),lab("Image, GIF or video (JPG, PNG, GIF, MP4 or MOV)",ui.img,"wide"),
     lab("Countries",ui.countries),lab("Age from",ui.ageMin),lab("Age to",ui.ageMax),lab("Who",ui.gender),lab("Daily budget",ui.budget),lab("Duration in days",ui.days));
-  add(w,f,ui.ai,h("span",null," "),ui.go,ui.msg,ui.out);
+  add(w,f,ui.ai,h("span",null," "),ui.organic,h("span",null," "),ui.go,ui.msg,ui.out);
   return refresh;
 }
 export function fillCampaign(d){

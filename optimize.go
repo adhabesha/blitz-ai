@@ -84,6 +84,99 @@ var trendCache = struct {
 
 var reHashInText = regexp.MustCompile(`#[\p{L}\p{N}_]{3,30}`)
 
+var hashtagStop = map[string]bool{
+	"about": true, "after": true, "before": true, "business": true, "with": true,
+	"from": true, "that": true, "this": true, "your": true, "and": true,
+	"for": true, "the": true, "our": true, "you": true, "are": true,
+}
+
+func normalizeHashtags(platform string, topic string, tags []string, wanted int) ([]string, map[string][]string) {
+	platform = strings.ToLower(strings.TrimSpace(platform))
+	min, max := 3, 8
+	switch platform {
+	case "tiktok", "ig_reel":
+		min, max = 3, 5
+	case "instagram":
+		min, max = 5, 10
+	case "facebook":
+		min, max = 1, 3
+	case "linkedin":
+		min, max = 3, 3
+	case "x":
+		min, max = 1, 2
+	case "youtube", "yt_short":
+		min, max = 3, 3
+	case "telegram":
+		min, max = 0, 2
+	}
+	if wanted > 0 && wanted < min {
+		wanted = min
+	}
+	if wanted > max {
+		wanted = max
+	}
+	if wanted == 0 {
+		wanted = min
+	}
+	seen := map[string]bool{}
+	var clean []string
+	add := func(raw string) {
+		v := strings.ToLower(strings.TrimSpace(raw))
+		v = strings.TrimPrefix(v, "#")
+		v = strings.Map(func(r rune) rune {
+			if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_' {
+				return r
+			}
+			return -1
+		}, v)
+		if len(v) < 3 || len([]rune(v)) > 30 || hashtagStop[v] || seen[v] {
+			return
+		}
+		seen[v] = true
+		clean = append(clean, "#"+v)
+	}
+	for _, t := range tags {
+		add(t)
+	}
+	if len(clean) < wanted {
+		for _, w := range strings.Fields(strings.ToLower(strings.NewReplacer("/", " ", "-", " ", "_", " ").Replace(topic))) {
+			w = strings.Trim(w, ".,!?;:")
+			add(w)
+			if len(clean) >= wanted {
+				break
+			}
+		}
+		words := strings.Fields(strings.ToLower(strings.NewReplacer("/", " ", "-", " ", "_", " ").Replace(topic)))
+		if len(clean) < wanted && len(words) >= 2 {
+			for i := 0; i+1 < len(words) && len(clean) < wanted; i++ {
+				add(strings.Trim(words[i], ".,!?;:") + strings.Trim(words[i+1], ".,!?;:"))
+			}
+		}
+		if len(clean) < wanted && len(words) >= 3 {
+			for i := 0; i+2 < len(words) && len(clean) < wanted; i++ {
+				add(strings.Trim(words[i], ".,!?;:") + strings.Trim(words[i+1], ".,!?;:") + strings.Trim(words[i+2], ".,!?;:"))
+			}
+		}
+	}
+	if len(clean) > wanted {
+		clean = clean[:wanted]
+	}
+	tiers := map[string][]string{}
+	n := len(clean)
+	if n > 0 {
+		broadN := 1
+		if n >= 8 {
+			broadN = 2
+		}
+		nicheN := n - broadN
+		tiers["broad"] = clean[:broadN]
+		tiers["niche"] = clean[broadN:]
+		tiers["micro"] = clean[nicheN:]
+		tiers["trending"] = []string{}
+	}
+	return clean, tiers
+}
+
 // ytTopTags returns the tags and hashtags most used by the most-viewed recent YouTube videos on a topic.
 // It is real data (what tools like vidIQ and TubeBuddy show), cached for 6 hours to save API quota.
 func ytTopTags(ctx context.Context, topic string) []string {
@@ -262,6 +355,9 @@ func (s *server) optimize(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "The AI reply could not be read. Try again.", 502)
 		return
 	}
+	normalized, tiers := normalizeHashtags(pl, firstNonEmpty(in.Topic, title), out.Hashtags, in.HashtagCount)
+	out.Hashtags = normalized
+	out.TagTiers = tiers
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{"result": out, "current": map[string]any{"title": title, "description": desc, "tags": tags}, "sourceTags": real})
 }

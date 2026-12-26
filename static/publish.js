@@ -107,7 +107,9 @@ export function setPageLink(next){
 export function fillPost(d){
   if(workspace)lastPageLink=d.link||"";
   if(d.caption!=null&&d.caption!=="")ui.cap.value=d.caption;
+  else if(d.prim!=null&&d.prim!=="")ui.cap.value=d.prim+(d.link?"\n\n"+d.link:"");
   if(d.title!=null)ui.title.value=d.title;
+  else if(d.head!=null)ui.title.value=d.head;
   if(d.topic!=null)ui.topic.value=d.topic;
   if(d.schedule)ui.when.value=d.schedule;
   drawPlats();ui.msg.textContent="Filled in from your fix. Choose a file and platforms, then publish.";

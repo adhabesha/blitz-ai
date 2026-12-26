@@ -71,6 +71,15 @@ function activity(x){
   }
   return c;
 }
+function testDecision(a, metric, currency, target){
+  if(!a.spend || !a[metric])return "HOLD · no reliable result yet";
+  const spend=a.spend, results=a[metric], cpr=spend/results;
+  if(results<10)return "HOLD · only "+n(results)+" result(s); wait for at least 10";
+  if(target>0&&cpr<=target)return "SCALE · result is at or below the target cost";
+  if(target>0&&cpr>target*2)return "PAUSE · cost is more than twice the target";
+  if(a.clicks&&a.impressions&&a.clicks/a.impressions<.008)return "TEST · CTR is below 0.8%; change only the hook";
+  return "HOLD · keep and compare one more weekly sample";
+}
 function advice(f,target,results,days,crm){
   if(!f.spend)return "No spend yet. Check review status, billing, placement and audience size.";
   if(crm!==null&&Math.abs(crm-results)>results*.2)return "Counts differ by over 20%. Check attribution windows, test entries and duplicate contacts before increasing spend.";
@@ -125,6 +134,7 @@ function report(x,data,selected,container){
     add(leaders,$("h3",null,"Best cost per result"),$("p","rg-mut","Compare volume before choosing a winner. A small sample may be misleading."));
     for(const a of sorted.slice(0,5)){
       const line=a.name+" · "+n(a[metric])+" "+metric+" · "+currency+" "+rate(a.spend,a[metric])+" each · "+pct(a.clicks,a.impressions)+" link CTR";
+      add(leaders,$("p","rg-mut",testDecision(a,metric,currency,target)));
       add(leaders,add($("div","rg-row"),$("div",null,line),btn("Create similar ads","",async e=>{
         const b=e.currentTarget;b.disabled=true;b.textContent="Reading ad copy…";x.lock(true);
         let copy="";
