@@ -404,13 +404,14 @@ async function submit(){
     for(const[k,v]of[["tt_comment",tt.comment],["tt_duet",tt.duet],["tt_stitch",tt.stitch],["tt_commercial",tt.commercial],["tt_your_brand",tt.yourBrand],["tt_branded",tt.branded]])fd.append(k,v?"1":"0");
   }
   if(ui.when.value)fd.append("schedule",new Date(ui.when.value).toISOString());
+  if(!confirm("Approve publishing to "+list.join(", ")+(ui.when.value?" on "+ui.when.value:" now")+"?"))return;
   fd.append("file",file);
   workspace?.lock(true);ui.go.disabled=true;ui.bar.hidden=false;ui.barI.style.width="0";ui.jobs.innerHTML="";
   try{
     const company=localStorage.getItem("ficx.co");
     const tok=await auth.currentUser.getIdToken();
     const id=await new Promise((res,rej)=>{
-      const x=new XMLHttpRequest();x.open("POST","/api/publish");x.setRequestHeader("Authorization","Bearer "+tok);if(company)x.setRequestHeader("X-Company",company);if(offeringIDs(company))x.setRequestHeader("X-Offerings",offeringIDs(company));
+      const x=new XMLHttpRequest();x.open("POST","/api/publish");x.setRequestHeader("X-Approved","/api/publish");x.setRequestHeader("Authorization","Bearer "+tok);if(company)x.setRequestHeader("X-Company",company);if(offeringIDs(company))x.setRequestHeader("X-Offerings",offeringIDs(company));
       x.upload.onprogress=e=>{if(e.lengthComputable){const p=Math.round(e.loaded/e.total*100);ui.barI.style.width=p+"%";ui.msg.textContent="Uploading to ficx… "+p+"%"}};
       x.onload=()=>{if(x.status<300){try{res(JSON.parse(x.responseText).id)}catch(e){rej(new Error("Unexpected reply"))}}else rej(new Error(x.responseText||("Upload failed ("+x.status+")")))};
       x.onerror=()=>rej(new Error("The connection dropped while uploading. Try again, or use a smaller file."));x.send(fd)});

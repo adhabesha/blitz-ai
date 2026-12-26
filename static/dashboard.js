@@ -346,7 +346,7 @@ document.querySelectorAll(".bz-nav").forEach(b=>b.addEventListener("click",()=>{
 // embedded inside the CRM: switch tools on request, follow the theme, report height
 if(document.documentElement.classList.contains("embed")){
   const go=k=>{const b=document.querySelector('.bz-nav[data-kind="'+k+'"]');if(b)b.click()};
-  const q=new URLSearchParams(location.search).get("kind");if(q)go(q);
+  const q=new URLSearchParams(location.search).get("kind");if(q==="postbooster")window.addEventListener("load",()=>go(q),{once:true});else if(q)go(q);
   window.addEventListener("message",e=>{if(e.origin===location.origin&&e.data&&e.data.bzKind)go(e.data.bzKind)});
   window.addEventListener("storage",e=>{if(e.key==="bz-theme"&&e.newValue)setTheme(e.newValue)});
   const post=()=>parent.postMessage({bzH:document.documentElement.scrollHeight},location.origin);

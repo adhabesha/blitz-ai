@@ -73,9 +73,8 @@ export function phoneApp(X){
   const phoneOf=(e,r)=>{if(r.phone)return r.phone;if(e==="deals"){const c=A(S.data.contacts).find(x=>x.id===r.contactId);return c&&c.phone||""}return""};
   const emailOf=(e,r)=>{if(r.email)return r.email;if(e==="deals"){const c=A(S.data.contacts).find(x=>x.id===r.contactId);return c&&c.email||""}return""};
   const clean=p=>String(p||"").replace(/[^+\d]/g,"");
-  const waLink=(p,name)=>"https://wa.me/"+clean(p).replace(/^\+/,"").replace(/^00/,"")+"?text="+encodeURIComponent("Hi "+String(name||"").split(" ")[0]+", ");
   const logAct=(e,id,type,text)=>api("POST","/api/crm/activity",{relType:e,relId:id,type,text}).catch(()=>{});
-  function circle(cls,ic,href,label2,fn){const a=h("a","ma-ic "+cls);a.href=href;if(href.startsWith("http")){a.target="_blank";a.rel="noopener"}a.setAttribute("aria-label",label2);a.appendChild(icon(ic,19));a.onclick=ev=>{ev.stopPropagation();fn&&fn()};return a}
+  function circle(cls,ic,href,label2,fn){const a=h("a","ma-ic "+cls);a.href=href;if(href.startsWith("http")){a.target="_blank";a.rel="noopener"}a.setAttribute("aria-label",label2);a.appendChild(icon(ic,19));a.onclick=ev=>{ev.stopPropagation();if(href==="#")ev.preventDefault();fn&&fn()};return a}
   function subOf(e,r){return e==="deals"?[r.contactName,r.companyName].filter(Boolean).join(" · "):e==="leads"?[r.company,r.source&&label(r.source)].filter(Boolean).join(" · "):e==="contacts"?[r.title,r.companyName||nameOf("companies",r.companyId)].filter(Boolean).join(" · "):[r.industry,r.city].filter(Boolean).join(" · ")}
   function card(e,r){
     const key=ENT[e].key,s=key?r[key]:"",c=h("div","ma-card");
@@ -83,7 +82,7 @@ export function phoneApp(X){
     const l1=h("div","ma-c1");add(l1,h("b",null,r.title||r.name||"Untitled"));
     const sub=subOf(e,r);const l2=h("div","ma-c2",sub||" ");const l3=h("div","ma-c3");if(s)l3.appendChild(stPill(s));l3.appendChild(h("span",null,ago(r.updatedAt||r.createdAt)));
     add(main,l1,l2,l3);if(r.value)right.appendChild(h("b",null,money(r.value)));
-    const ph=phoneOf(e,r);if(ph&&e!=="companies"){const q=h("div","ma-q");add(q,circle("call","phone","tel:"+clean(ph),"Call",()=>logAct(e,r.id,"call","Call started from the CRM ("+ph+")")),circle("wa","send",waLink(ph,r.name||r.title),"WhatsApp",()=>logAct(e,r.id,"note","WhatsApp chat opened")));right.appendChild(q)}
+    const ph=phoneOf(e,r);if(ph&&e!=="companies"){const q=h("div","ma-q");add(q,circle("call","phone","tel:"+clean(ph),"Call",()=>logAct(e,r.id,"call","Call started from the CRM ("+ph+")")),circle("wa","send","#","WhatsApp inbox",()=>go("chats")));right.appendChild(q)}
     add(c,a,main,right);c.onclick=()=>record(e,r);return c}
   const empty=(t,b)=>{const d=h("div","ma-empty");add(d,h("b",null,t),b?h("p",null,b):null);return d};
 
@@ -160,7 +159,7 @@ export function phoneApp(X){
       if(rec){const ph=phoneOf(e,rec),em=emailOf(e,rec),ac=h("div","ma-acts"),nm2=rec.name||rec.title;
         const A1=(ic,t,href,fn,dis)=>{const a=h(href?"a":"button","ma-act"+(dis?" dis":""));if(href){a.href=href;if(href.startsWith("http")){a.target="_blank";a.rel="noopener"}}else a.type="button";add(a,icon(ic,21),h("span",null,t));if(fn)a.onclick=fn;return a};
         ac.appendChild(A1("phone","Call",ph?"tel:"+clean(ph):null,()=>{ph?logAct(e,rec.id,"call","Call started from the CRM ("+ph+")"):toast("No phone number yet")},!ph));
-        ac.appendChild(A1("send","WhatsApp",ph?waLink(ph,nm2):null,()=>{ph?logAct(e,rec.id,"note","WhatsApp chat opened"):toast("No phone number yet")},!ph));
+        ac.appendChild(A1("send","WhatsApp inbox",null,()=>go("chats")));
         ac.appendChild(A1("send","Email",em?"mailto:"+em:null,()=>{em?logAct(e,rec.id,"email","Email opened from the CRM"):toast("No email yet")},!em));
         if(can("tasks","c"))ac.appendChild(A1("check","Task",null,()=>newTask({relType:e,relId:rec.id,relName:nm2||"",assigneeUid:rec.ownerUid||S.me.me.uid})));
         hdr.appendChild(ac);

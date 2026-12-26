@@ -7,7 +7,7 @@ const browser=await chromium.launch({executablePath:process.env.CHROME_BIN});
 try {
   for(const width of [390,1280]){
     const page=await browser.newPage({viewport:{width,height:850}});
-    const errors=[],requests=[];
+    const errors=[],requests=[],drafts=[];
     page.setDefaultTimeout(4000);
     page.on("pageerror",e=>errors.push(e.message));
     await page.addInitScript(()=>sessionStorage.setItem("ficx.picked","1"));
@@ -20,7 +20,10 @@ try {
       if(p.endsWith("/firebase-auth.js"))return js("export const getAuth=()=>({currentUser:{getIdToken:async()=>''}}),onAuthStateChanged=(a,f)=>f(a.currentUser),signOut=()=>{}");
       if(p.startsWith("/api/")){
         const perms=Object.fromEntries("reports leads tasks deals contacts companies team integrations".split(" ").map(k=>[k,"v"]));
+        perms.leads="ve";
+        if(p==="/api/crm/marketing"&&req.method()==="POST")drafts.push({...req.postDataJSON(),draft:"Sample draft"});
         const data={
+          "/api/crm/marketing":{roles:{Copywriter:"Write a post"},items:drafts},
           "/api/workspace":{mode:"company",companies:[{id:"one",name:"Example",offerings:[{id:"abcd",name:"Service"}]}]},
           "/api/crm/me":{state:"ok",workspace:{name:"Example",currency:"USD"},me:{uid:"one",role:"owner"},perms},
           "/api/crm/team":{members:[]},
@@ -48,6 +51,21 @@ try {
       await page.getByText(/ROI needs whole-company/).waitFor();
       assert.ok(requests.some(([u,id])=>u==="/api/crm/dashboard?days=1&through=2025-06-03"&&id==="abcd"));
       assert.ok(await page.locator(".sales-body").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      if(width<760){
+        await page.getByLabel("Back",{exact:true}).click();
+        await page.locator('.ma-tab[data-k="menu"]').click();
+        await page.locator(".ma-mrow").filter({hasText:"Marketing team"}).click();
+      }else{
+        await page.locator('#nav [data-k="marketing"]').click();
+      }
+      await page.getByText("No drafts this month.").waitFor();
+      await page.getByPlaceholder(/Describe the goal/).fill("Trial brief");
+      await page.getByText("Create draft",{exact:true}).click();
+      await page.getByText("Use as next brief").click();
+      assert.equal(await page.getByPlaceholder(/Describe the goal/).inputValue(),"Sample draft");
+      assert.equal(drafts.length,1);
+      await page.getByText("Copy to Publish").click();
+      assert.equal(await page.locator("#anwrap").isVisible(),false);
       assert.deepEqual(errors,[]);
     }catch(e){console.error(errors,(await page.locator("body").innerText()).slice(-450));throw e}
     await page.close();

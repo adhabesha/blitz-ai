@@ -163,6 +163,9 @@ func (s *server) crmSequenceSave(w http.ResponseWriter, r *http.Request) {
 	if in.DailyLimit > 200 {
 		in.DailyLimit = 200
 	}
+	if in.Active && !approvedAction(w, r) {
+		return
+	}
 	if in.Active {
 		if m := s.outboundReady(c.ws, c.cid); m != "" {
 			http.Error(w, m, 400)

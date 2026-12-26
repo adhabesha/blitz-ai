@@ -385,6 +385,9 @@ func (s *server) adsAction(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", 400)
 		return
 	}
+	if in.Type != "pause" && !approvedAction(w, r) {
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
 	accts, tok, err := s.adsAccounts(ctx, uid)

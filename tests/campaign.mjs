@@ -54,7 +54,7 @@ async function respond(route){
   if(p==="/api/adcreative")return json({concepts:[{adCopy:{headline:"Try it",primary:"Book a demo",description:"Today"}}]});
   if(p==="/api/ads/accounts")return json({accounts:[account],maxDaily:20});
   if(p==="/api/ads/launch")return json({account:"123456",campaignId:campaign.id,dailyBudget:10,summary:"Test campaign"});
-  if(p==="/api/publish")return json({id:"pub1"});
+  if(p==="/api/publish"){assert.equal(request.headers()["x-approved"],p);return json({id:"pub1"})}
   if(p==="/api/publish/status")return json({done:true,items:[{platform:"facebook",state:"done"}]});
   if(p==="/api/rag/performance"){
     if(!q.get("id"))return json({campaigns:[campaign]});

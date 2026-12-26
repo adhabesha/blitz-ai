@@ -1,6 +1,7 @@
 import{initializeApp}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import{getAuth,onAuthStateChanged,signOut}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import{h,add,api,setAuth,copy,icon}from"./ui.js";
+import{marketing}from"./marketing.js";
 import{outbound}from"./crm_out.js";
 import{phoneApp}from"./crm_mobile.js";
 import{chatChannel,chatNotice}from"./crm_chat.js";
@@ -80,10 +81,10 @@ async function openRecord(e,rec,defaults){
   if(isNew?can(e,"c"):can(e,"e"))acts.appendChild(save);
   if(e==="leads"&&rec&&rec.status!=="converted"&&can("deals","c")&&can("leads","e")){const c=h("button","bz-btn ghost","Convert to deal");c.onclick=()=>convertLead(rec);acts.appendChild(c)}
   if((e==="leads"||e==="contacts")&&rec&&rec.phone){
-    const num=rec.phone.replace(/[^+\d]/g,""),wa=num.replace(/^\+/,"").replace(/^00/,"");
+    const num=rec.phone.replace(/[^+\d]/g,"");
     const lg=(t,x)=>{api("POST","/api/crm/activity",{relType:e,relId:rec.id,type:t,text:x}).catch(()=>{})};
     const ca=h("a","bz-btn ghost","\u260E Call");ca.href="tel:"+num;ca.onclick=()=>lg("call","Call started from the CRM ("+rec.phone+")");
-    const wb=h("a","bz-btn ghost","WhatsApp");wb.href="https://wa.me/"+wa+"?text="+encodeURIComponent("Hi "+(rec.name||"").split(" ")[0]+", ");wb.target="_blank";wb.rel="noopener";wb.onclick=()=>lg("note","WhatsApp chat opened");
+    const wb=h("button","bz-btn ghost","WhatsApp inbox");wb.onclick=()=>{close();nav("chats")};
     acts.append(ca,wb)}
   if(e==="leads"&&rec&&/^ig_|^fb_/.test(rec.source||"")){const ig=h("button","bz-btn ghost",(rec.source||"").startsWith("ig")?"Instagram chat":"Messenger chat");ig.onclick=()=>{close();nav("chats")};acts.appendChild(ig)}
   if(e==="leads"&&rec&&rec.email&&can("leads","v")){const ce=h("button","bz-btn ghost","AI cold email");ce.onclick=()=>OUT.coldEmail(rec);acts.appendChild(ce)}
@@ -222,6 +223,10 @@ const VIEWS={
       const td0=h("td");td0.appendChild(c);tr.appendChild(td0);const t1=h("td");t1.appendChild(h("a","ln",k.title));if(k.relName)t1.appendChild(h("small","bz-mut"," · "+k.relName));tr.appendChild(t1);
       const dtd=h("td",null,k.due?date(k.due):"");if(!k.done&&k.due&&k.due<today)dtd.style.color="var(--bad)";tr.appendChild(dtd);tr.appendChild(h("td",null,label(k.priority)));const o=h("td");o.append(avatar(k.assigneeUid)," ",ownerName(k.assigneeUid));tr.appendChild(o);tr.onclick=()=>modalTask(k);tb.appendChild(tr)}
     if(!rs.length){const tr=h("tr"),td=h("td","bz-mut","Nothing here.");td.colSpan=5;tr.appendChild(td);tb.appendChild(tr)}t.appendChild(tb);w.appendChild(t);v.appendChild(w)},
+  async marketing(){
+    setHead("Marketing team","Create drafts and review the shared calendar");
+    await marketing(V(),nav,can("leads","e"));
+  },
   async dashboard(){
     setHead("Revenue","Sales and lead activity in UTC");
     const v=V(),bar=h("div","sales-bar"),per=mk("select"),today=new Date().toISOString().slice(0,10);
@@ -402,7 +407,7 @@ let SECTIONS=[
  {t:"CRM",items:[["dashboard","Revenue","reports","trend"],["leads","Leads","leads","userplus"],["deals","Deals","deals","layers"],["contacts","Contacts","contacts","users"],["companies","Companies","companies","grid"],["tasks","Activities","tasks","check"]]},
  {t:"Engage",items:[["chats","Chats","leads","send"],["automations","Automations","integrations","zap"],["sources","Lead sources","integrations","link"]]},
  {t:"Outbound",items:[["prospects","Prospector","leads","search"],["sequences","Sequences","leads","send"],["inbox","Smart inbox","leads","userplus"],["obsettings","Outbound settings","leads","zap"]]},
- {t:"Analytics",fold:true,open:true,items:[["an:website","Website","reports","globe",{k:"website",sub:"Speed, SEO and fixes for any website"}],["an:youtube","YouTube","reports","play",{k:"youtube",sub:"Channel stats and growth plan"}],["an:socialc","Connected accounts (live)","reports","share",{k:"socialc",sub:"Facebook, Instagram, TikTok, X, LinkedIn, Pinterest, YouTube and Google: connect once, analyze everything"}],["an:social","Other social (manual)","reports","users",{k:"social",sub:"Manual social profile analysis"}],["an:app","App","reports","phone",{k:"app",sub:"Store listing and app growth"}],["an:runadsgen","Run Ads General","reports","layers",{k:"runadsgen",sub:"Plan, launch and track a campaign"}],["an:runads","Run ads","reports","zap",{k:"runads",sub:"Launch and manage paid campaigns"}],["an:adcreative","Ad creative","reports","film",{k:"adcreative",sub:"Scripts, briefs and finished ads"}],["an:seo","SEO & Ads","reports","search",{k:"seo",sub:"Keywords, competitors and market position"}],["an:mreport","Marketing report","reports","bars",{k:"mreport",sub:"All your results in one marketing report",b:"AI"}],["an:publish","Publish to all","reports","send",{k:"publish",sub:"Post to every connected account"}],["an:optimizer","Optimizer & Publish","reports","star",{k:"optimizer",sub:"Optimise and publish videos"}]]},
+ {t:"Analytics",fold:true,open:true,items:[["marketing","Marketing team","reports","star"],["an:postbooster","Post Booster","reports","zap",{k:"postbooster",sub:"Check a post and plan follow-up"}],["an:website","Website","reports","globe",{k:"website",sub:"Speed, SEO and fixes for any website"}],["an:youtube","YouTube","reports","play",{k:"youtube",sub:"Channel stats and growth plan"}],["an:socialc","Connected accounts (live)","reports","share",{k:"socialc",sub:"Facebook, Instagram, TikTok, X, LinkedIn, Pinterest, YouTube and Google: connect once, analyze everything"}],["an:social","Other social (manual)","reports","users",{k:"social",sub:"Manual social profile analysis"}],["an:app","App","reports","phone",{k:"app",sub:"Store listing and app growth"}],["an:runadsgen","Run Ads General","reports","layers",{k:"runadsgen",sub:"Plan, launch and track a campaign"}],["an:runads","Run ads","reports","zap",{k:"runads",sub:"Launch and manage paid campaigns"}],["an:adcreative","Ad creative","reports","film",{k:"adcreative",sub:"Scripts, briefs and finished ads"}],["an:seo","SEO & Ads","reports","search",{k:"seo",sub:"Keywords, competitors and market position"}],["an:mreport","Marketing report","reports","bars",{k:"mreport",sub:"All your results in one marketing report",b:"AI"}],["an:publish","Publish to all","reports","send",{k:"publish",sub:"Post to every connected account"}],["an:optimizer","Optimizer & Publish","reports","star",{k:"optimizer",sub:"Optimise and publish videos"}]]},
  {t:"Admin",items:[["team","Team & access","team","share"]]}
 ];
 let MENU=SECTIONS.flatMap(x=>x.items);
@@ -413,7 +418,7 @@ function companySections(company){
   return [home,group("Inbox","chats","inbox"),
     group("Leads","leads","deals","contacts","companies","tasks","prospects","sequences"),
     {t:"Agents",items:[["agentSetup","AI auto-reply setup","integrations","star"],...group("Agents","automations","sources").items]},
-    group("Content","an:optimizer","an:publish","an:adcreative"),
+    group("Content","marketing","an:optimizer","an:publish","an:adcreative","an:postbooster"),
     group("Ads","an:runadsgen","an:runads","an:seo"),
     group("Reports","an:mreport","an:website","an:socialc","an:youtube","an:social","an:app"),
     group("Settings","team","obsettings")];

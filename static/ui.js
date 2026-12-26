@@ -37,6 +37,20 @@ export async function api(m,path,b,signal){
   const tok=await authRef.currentUser.getIdToken();
   const hd={Authorization:"Bearer "+tok,"Content-Type":"application/json"};
   try{const co=localStorage.getItem("ficx.co");if(co){hd["X-Company"]=co;const ids=offeringIDs(co);if(ids&&path!=="/api/workspace"&&path!=="/api/crm/ai")hd["X-Offerings"]=ids}}catch(e){}
+  const approvals={
+    "/api/crm/sequence/save":b?.active&&"Approve these emails for automatic sending to enrolled leads?",
+    "/api/crm/sequence/enroll":"Approve this sequence for "+b?.leadIds?.length+" selected leads?",
+    "/api/crm/sequence/test":"Send this test email?",
+    "/api/crm/inbox/reply":"Approve and send this email reply?",
+    "/api/publish/scheduled/now":"Approve publishing this scheduled post now?",
+    "/api/social/post/apply":"Approve these changes to the live post?",
+    "/api/ads/action":b?.type!=="pause"&&"Approve this ad change and its spending?",
+    "/api/ads/optimize":!b?.dry&&"Approve applying these changes to the ad account?"
+  };
+  if(approvals[path]){
+    if(!confirm(approvals[path]))throw new Error("Cancelled before approval.");
+    hd["X-Approved"]=path;
+  }
   const r=await fetch(path,{method:m,headers:hd,body:b?JSON.stringify(b):undefined,signal});
   if(!r.ok){
     if(r.status===401&&!location.pathname.startsWith("/pending")){try{const a=await fetch("/api/approval",{headers:{Authorization:"Bearer "+tok},signal});if(a.ok&&!(await a.json()).approved){(window.top||window).location.href="/pending";return new Promise(()=>{})}}catch(e){}}

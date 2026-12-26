@@ -23,7 +23,7 @@ async function coldEmail(lead){
   go.onclick=()=>busy(go,async()=>{out.innerHTML="";try{const d=await api("POST","/api/crm/outreach/draft",{leadId:lead.id,tone:tone.value,domain:(lead.notes||"").match(/Website: (\S+)/)?.[1]||""});
     const sj=mk("input",{value:d.subject}),bd=mk("textarea",{rows:8,value:d.body});add(out,h("label",null,"Subject"),sj,h("label",null,"Email"),bd);
     A(d.followups).forEach((f,i)=>{add(out,h("label",null,"Follow-up "+(i+1)),mk("textarea",{rows:4,value:f}))});
-    const cp=h("button","bz-mini","Copy email");cp.onclick=()=>copy(sj.value+"\n\n"+bd.value);const mt=h("a","bz-mini","Open in my mail app");mt.href="mailto:"+encodeURIComponent(lead.email||"")+"?subject="+encodeURIComponent(sj.value)+"&body="+encodeURIComponent(bd.value);
+    const cp=h("button","bz-mini","Copy email");cp.onclick=()=>confirm("Approve this email for copying?")&&copy(sj.value+"\n\n"+bd.value);const mt=h("button","bz-mini","Open in my mail app");mt.onclick=()=>{if(!confirm("Approve this draft for your mail app?"))return;location.href="mailto:"+encodeURIComponent(lead.email||"")+"?subject="+encodeURIComponent(sj.value)+"&body="+encodeURIComponent(bd.value)};
     const r2=h("div","crm-row");r2.style.marginTop="10px";add(r2,cp,mt);out.appendChild(r2)}catch(x){msg(out,x.message,1)}})}
 
 // ---------------------------------------------------------------- prospector
@@ -34,11 +34,11 @@ async function prospector(){
   const v=V();v.innerHTML="";
   const sc=card();sc.appendChild(T("Find prospects","who is your ideal customer?"));
   const f=formEl([{k:"titles",label:"Job titles (comma separated)",type:"text",wide:1},{k:"industry",label:"Industry"},{k:"location",label:"Location (city or country)"},{k:"size",label:"Company size",type:"select",opts:SIZES},{k:"keywords",label:"Keywords"},{k:"count",label:"How many (max 15)",type:"number"},
-    {k:"mode",label:"Data source",type:"select",opts:[["auto","Automatic"],["web","Free AI web search"],["apollo","Apollo database"+(s.apollo?"":" (add key)")]]}],{titles:"CEO, Founder, Marketing Director",count:10,mode:"auto"});
+    {k:"mode",label:"Data source",type:"select",opts:[["apollo","Apollo database"+(s.apollo?"":" (add key)")]]}],{titles:"CEO, Founder, Marketing Director",count:10,mode:"apollo"});
   const go=h("button","bz-btn","Search");go.onclick=()=>busy(go,async()=>{const o=f.get();o.titles=o.titles.split(",").map(x=>x.trim()).filter(Boolean);
     try{const r=await api("POST","/api/crm/prospect/search",o);const m=r.added+" new prospects added ("+r.duplicates+" already had)."+(r.notes||[]).map(n=>" "+n).join("");msg(sc,m);draw()}catch(x){msg(sc,x.message,1)}});
   add(sc,f,go);
-  sc.appendChild(h("p","bz-mut",s.apollo||s.hunter?"Keys connected: "+[s.apollo&&"Apollo",s.hunter&&"Hunter"].filter(Boolean).join(", ")+".":"Using the free AI web search: it finds companies on Google and reads their public contact pages. Add Apollo and Hunter keys in Admin for deeper, verified data."));
+  sc.appendChild(h("p","bz-mut",s.apollo||s.hunter?"Keys connected: "+[s.apollo&&"Apollo",s.hunter&&"Hunter"].filter(Boolean).join(", ")+".":"Connect Apollo for searches or Hunter for email lookup. Use only data you have permission to access."));
   v.appendChild(sc);
   const lc=card();lc.appendChild(T("Find one person's email","you know the name and the company"));
   const lf=formEl([{k:"name",label:"Full name",req:1},{k:"domain",label:"Company website",req:1},{k:"title",label:"Job title"}],{});
@@ -64,7 +64,7 @@ async function prospector(){
       const em=h("td");em.append(p.email||"",h("br"));if(p.emailStatus)em.appendChild(stp(p.emailStatus));
       const cm=h("td");cm.append(p.company||"",h("br"));cm.appendChild(h("small","bz-mut",[p.industry,p.location].filter(Boolean).join(" · ")));
       const ac=h("td");ac.style.whiteSpace="nowrap";
-      if(!p.email&&p.domain&&can("leads","e")){const fb=h("button","bz-mini","Find email");fb.onclick=()=>busy(fb,async()=>{try{const r=await api("POST","/api/crm/prospect/find",{id:p.id});if(!r.found)alert("No email found on their website.");draw()}catch(x){alert(x.message)}});ac.appendChild(fb)}
+      if(!p.email&&p.domain&&can("leads","e")){const fb=h("button","bz-mini","Find email");fb.onclick=()=>busy(fb,async()=>{try{const r=await api("POST","/api/crm/prospect/find",{id:p.id});if(!r.found)alert("Hunter returned no email.");draw()}catch(x){alert(x.message)}});ac.appendChild(fb)}
       if(can("leads","e")){const eb=h("button","bz-mini","Edit");eb.onclick=()=>editP(p);ac.append(" ",eb)}
       add(tr,pp,cm,em,(()=>{const t=h("td");if(p.phone){const a=h("a","ln",p.phone);a.href="tel:"+p.phone.replace(/[^+\d]/g,"");t.appendChild(a)}return t})(),h("td",null,label(p.source)),ac);t.appendChild(tr)}
     w.appendChild(t);hold.appendChild(w)}
@@ -100,8 +100,8 @@ async function seqEditor(seq){
       add(c,h("label",null,i===0?"Wait this many days after enrolling":"Wait this many days after the previous email"),dl,h("label",null,"Subject"),sj,h("label",null,"Message"),bd);
       const tb=h("button","bz-mini","Send this email to me as a test");tb.style.marginRight="8px";tb.onclick=()=>busy(tb,async()=>{try{const r=await api("POST","/api/crm/sequence/test",{subject:st.subject,body:st.body});msg(c,"Test sent to "+r.sentTo+". Check your inbox and spam folder.")}catch(x){msg(c,x.message,1)}});c.appendChild(tb);
       if(d.steps.length>1){const rm=h("button","bz-mini","Remove");rm.onclick=()=>{d.steps.splice(i,1);paint()};c.appendChild(rm)}sh.appendChild(c)})};paint();
-  const EX=[{delayDays:0,subject:"Quick question, {{first_name}}",body:"Hi {{first_name}},\n\nI'm {{sender}} from TechET Solution. We help investors and companies in Dubai find the right apartments and villas, from shortlisting to viewings, payment plans and handover.\n\nIs property in Dubai something {{company}} is looking at this year?\n\nBest,\n{{sender}}"},{delayDays:3,subject:"Re: Quick question, {{first_name}}",body:"Hi {{first_name}},\n\nA short follow-up. Right now we are seeing strong rental yields in areas like Business Bay and JVC, and I can send 3 options that match your budget in one short email.\n\nWould that be useful?\n\n{{sender}}"},{delayDays:5,subject:"Should I close this?",body:"Hi {{first_name}},\n\nI don't want to fill your inbox. If Dubai property isn't a priority, just tell me and I will stop. If it is, reply with your budget and preferred area and I will send options.\n\n{{sender}}"}];
-  const ex=h("button","bz-mini","Load example (Dubai real estate)");ex.onclick=()=>{d.steps=JSON.parse(JSON.stringify(EX));paint()};
+  const EX=[{delayDays:0,subject:"Quick question, {{first_name}}",body:"Hi {{first_name}},\n\nI'm {{sender}}. Would it be helpful if I sent a short overview of "+(s.offer||"[your offer]")+" for {{company}}?\n\n{{sender}}"},{delayDays:3,subject:"Re: Quick question, {{first_name}}",body:"Hi {{first_name}},\n\nWould an example tailored to {{company}} be useful?\n\n{{sender}}"},{delayDays:5,subject:"Should I close this?",body:"Hi {{first_name}},\n\nI'll leave it here unless you'd like to hear more.\n\n{{sender}}"}];
+  const ex=h("button","bz-mini","Load example");ex.onclick=()=>{d.steps=JSON.parse(JSON.stringify(EX));paint()};
   const addB=h("button","bz-mini","+ Add follow-up");addB.onclick=()=>{if(d.steps.length<8){d.steps.push({delayDays:4,subject:"Re: ",body:""});paint()}};
   const ai=h("button","bz-btn ghost","Write with AI");ai.onclick=()=>busy(ai,async()=>{try{const r=await api("POST","/api/crm/outreach/draft",{template:true});d.steps=[{delayDays:0,subject:r.subject,body:r.body}].concat(A(r.followups).map((t,i)=>({delayDays:3+i*4,subject:"Re: "+r.subject,body:t})));paint()}catch(x){msg(b,x.message,1)}});
   const sv=h("button","bz-btn","Save sequence");sv.onclick=()=>busy(sv,async()=>{try{const o=f.get();o.weekdaysOnly=!!o.weekdaysOnly;await api("POST","/api/crm/sequence/save",{id:seq?seq.id:"",name:o.name,active:act.checked,steps:d.steps,windowStart:o.windowStart,windowEnd:o.windowEnd,weekdaysOnly:o.weekdaysOnly,dailyLimit:o.dailyLimit});close();show("sequences")}catch(x){msg(b,x.message,1)}});
@@ -163,7 +163,7 @@ async function obsettings(){
   const ck=(ok,t)=>h("p",ok?null:"bz-mut",(ok?"✓ ":"○ ")+t);
   add(c,T("Connection status"),ck(s.ai,"AI (Gemini) for drafts and reply sorting"),ck(s.smtp,"Own mailbox (SMTP) for cold email"),ck(s.baseUrl,"Public app address (BASE_URL) for unsubscribe and open tracking"),ck(!!s.address,"Company postal address in every email"),ck(s.apollo,"Apollo key (optional, B2B database)"),ck(s.hunter,"Hunter key (optional, email finder and verifier)"));v.appendChild(c);
   const fc=card();fc.appendChild(T("Your outreach profile"));
-  const f=formEl([{k:"offer",label:"What you offer (the AI uses this to write emails)",type:"textarea",rows:4,wide:1},{k:"fromName",label:"Your name (signature)"},{k:"company",label:"Company name"},{k:"address",label:"Company postal address",wide:1},{k:"replyTo",label:"Reply-to email",type:"email"},{k:"tz",label:"Time zone, hours from UTC (Dubai = 4)",type:"number"}],s);
+  const f=formEl([{k:"offer",label:"What you offer (the AI uses this to write emails)",type:"textarea",rows:4,wide:1},{k:"fromName",label:"Your name (signature)"},{k:"company",label:"Company name"},{k:"address",label:"Company postal address",wide:1},{k:"replyTo",label:"Reply-to email",type:"email"},{k:"tz",label:"Time zone, hours from UTC",type:"number"}],s);
   const sv=h("button","bz-btn","Save");sv.disabled=!can("integrations","e");sv.onclick=()=>busy(sv,async()=>{try{const o=f.get();await api("POST","/api/crm/outbound/settings",o);await settings(true);msg(fc,"Saved.")}catch(x){msg(fc,x.message,1)}});add(fc,f,sv);v.appendChild(fc);
   const tc=card();add(tc,T("Doing cold email safely"),h("p","bz-mut","Warm up a new mailbox: start at 20-30 emails a day and raise slowly. Use a separate domain, not your main one. Set up SPF, DKIM and DMARC for the sending domain. Only email business contacts who could plausibly be interested, and honour unsubscribes (done automatically here). Laws such as CAN-SPAM, GDPR and UAE data rules apply to you as the sender."));v.appendChild(tc)}
 
