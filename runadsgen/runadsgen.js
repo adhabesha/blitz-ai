@@ -511,7 +511,7 @@ function lock(on){
 function nativeTool(kind){
   const c=card(({ideas:"Build on a winning ad",post:"Publish to all",paid:"Run ads · Meta"})[kind],
     kind==="ideas"?"Use an existing winner or paste a reference. Generate original variations, then change one thing at a time.":
-    kind==="paid"?"Create an image ad for traffic or awareness. A form or WhatsApp link measures responses separately. For a native Leads or messaging objective, use Other ad formats.":
+    kind==="paid"?"Create an image, GIF or video ad for traffic or awareness. A form or WhatsApp link measures responses separately. For a native Leads or messaging objective, use Other ad formats.":
     "Organic post or scheduled upload. Review the caption, media and selected accounts before publishing.");
   const key=project+"/"+kind, target=state;
   let item=cached.get(key);

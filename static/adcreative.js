@@ -88,7 +88,7 @@ export function draw(r){
       post.onclick=()=>workspace.use({head:head.ta.value,prim:prim.ta.value,desc:desc.ta.value,topic:ui.product.value},"post");
       add(row,post);
     }card.appendChild(row);
-    card.appendChild(h("p","bz-mut","Use in Run ads fills the headline, text and button of a new campaign. It is created paused, and you still add the image and budget."));
+    card.appendChild(h("p","bz-mut","Use in Run ads fills the headline, text and button of a new campaign. It is created paused, and you still add the image, GIF or video and budget."));
     out.appendChild(card);
   });
 }

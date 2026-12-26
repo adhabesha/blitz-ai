@@ -10,7 +10,7 @@ export function mountRunAds(root,a,perf,hooks){
   ui.acct=h("select");ui.name=inp("Campaign name");ui.obj=h("select");for(const[v,l]of[["traffic","Traffic: clicks to my website"],["awareness","Awareness: reach as many people as possible"]]){const o=h("option",null,l);o.value=v;ui.obj.appendChild(o)}
   ui.link=inp("https://yourwebsite.com/landing-page");ui.head=inp("Headline (max 40 characters)");ui.head.maxLength=40;ui.prim=h("textarea");ui.prim.rows=3;ui.prim.maxLength=125;ui.prim.placeholder="Primary text (max 125 characters)";
   ui.desc=inp("Description (max 30)");ui.desc.maxLength=30;ui.cta=h("select");for(const v of["LEARN_MORE","SHOP_NOW","SIGN_UP","CONTACT_US","BOOK_NOW","GET_QUOTE"]){const o=h("option",null,v.replace("_"," "));o.value=v;ui.cta.appendChild(o)}
-  ui.img=inp("","file");ui.img.accept="image/jpeg,image/png";ui.countries=inp("Countries, e.g. ET, AE, QA");ui.ageMin=inp("18","number");ui.ageMax=inp("65","number");
+  ui.img=inp("","file");ui.img.accept="image/jpeg,image/png,image/gif,video/mp4,video/quicktime";ui.countries=inp("Countries, e.g. ET, AE, QA");ui.ageMin=inp("18","number");ui.ageMax=inp("65","number");
   ui.gender=h("select");for(const[v,l]of[["all","All genders"],["female","Women"],["male","Men"]]){const o=h("option",null,l);o.value=v;ui.gender.appendChild(o)}
   ui.budget=inp("Daily budget","number");ui.days=inp("Days (default 7)","number");ui.topic=inp("What are you advertising? (for AI copy)");
   ui.ai=h("button","bz-btn ghost","Write headline and text with AI");ui.go=h("button","bz-btn","Create campaign (paused)");ui.msg=h("p","bz-mut");ui.out=h("div");
@@ -18,7 +18,7 @@ export function mountRunAds(root,a,perf,hooks){
     ui.ai.disabled=true;ui.msg.textContent="Writing…";try{const r=await api("POST","/api/optimize",{platform:"instagram",topic:ui.topic.value});const o=r.result||{};ui.head.value=((o.titles||[])[0]||"").slice(0,40);ui.prim.value=(o.hooks&&o.hooks[0]||o.description||"").slice(0,125);ui.msg.textContent="Review and edit the text."}catch(e){ui.msg.textContent=e.message}ui.ai.disabled=false};
   ui.go.onclick=create;
   ui.acct.onchange=()=>workspace?.account(ui.acct.value);
-  const f=h("div","form");add(f,lab("Ad account",ui.acct),lab("Campaign name",ui.name),lab("Goal",ui.obj),lab("Website address (https)",ui.link,"wide"),lab("AI topic",ui.topic,"wide"),lab("Headline",ui.head),lab("Description",ui.desc),lab("Button",ui.cta),lab("Primary text",ui.prim,"wide"),lab("Image (JPG or PNG)",ui.img,"wide"),
+  const f=h("div","form");add(f,lab("Ad account",ui.acct),lab("Campaign name",ui.name),lab("Goal",ui.obj),lab("Website address (https)",ui.link,"wide"),lab("AI topic",ui.topic,"wide"),lab("Headline",ui.head),lab("Description",ui.desc),lab("Button",ui.cta),lab("Primary text",ui.prim,"wide"),lab("Image, GIF or video (JPG, PNG, GIF, MP4 or MOV)",ui.img,"wide"),
     lab("Countries",ui.countries),lab("Age from",ui.ageMin),lab("Age to",ui.ageMax),lab("Who",ui.gender),lab("Daily budget",ui.budget),lab("Duration in days",ui.days));
   add(w,f,ui.ai,h("span",null," "),ui.go,ui.msg,ui.out);
   return refresh;
@@ -39,7 +39,9 @@ export async function refresh(){
   catch(e){ui.acct.innerHTML="";ui.msg.textContent=e.message}
 }
 async function create(){
-  if(!ui.img.files[0]){ui.msg.textContent="Choose an image for the ad.";return}
+  if(!ui.img.files[0]){ui.msg.textContent="Choose an image, GIF or video for the ad.";return}
+  const media=ui.img.files[0],good=/\.(jpg|jpeg|png|gif|mp4|mov)$/i.test(media.name),mime=media.type||"";
+  if(!good||(!/^image\/(jpeg|png|gif)$/.test(mime)&&!/^video\/(mp4|quicktime)$/.test(mime)&&mime==="")){ui.msg.textContent="Use JPG, PNG, GIF, MP4 or MOV.";return}
   if(workspace){
     workspace.lock(true);ui.go.disabled=true;
     try{
@@ -48,7 +50,7 @@ async function create(){
   }
   const fd=new FormData();
   for(const[k,v]of[["account",ui.acct.value],["name",ui.name.value],["objective",ui.obj.value],["link",ui.link.value],["headline",ui.head.value],["primary",ui.prim.value],["description",ui.desc.value],["cta",ui.cta.value],["countries",ui.countries.value],["ageMin",ui.ageMin.value],["ageMax",ui.ageMax.value],["gender",ui.gender.value],["dailyBudget",ui.budget.value],["days",ui.days.value]])fd.append(k,v);
-  fd.append("image",ui.img.files[0]);
+  fd.append("media",ui.img.files[0]);
   workspace?.lock(true);ui.go.disabled=true;ui.msg.textContent="Creating the campaign on Meta…";ui.out.innerHTML="";
   try{
     const company=localStorage.getItem("ficx.co");

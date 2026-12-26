@@ -146,9 +146,9 @@ func (s *server) adsLaunch(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", 401)
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 14<<20)
-	if err := r.ParseMultipartForm(12 << 20); err != nil {
-		http.Error(w, "Upload not understood or the image is larger than 10 MB.", 400)
+	r.Body = http.MaxBytesReader(w, r.Body, 320<<20)
+	if err := r.ParseMultipartForm(300 << 20); err != nil {
+		http.Error(w, "Upload not understood or the file is larger than 300 MB.", 400)
 		return
 	}
 	f := func(k string) string { return strings.TrimSpace(r.FormValue(k)) }
@@ -194,15 +194,21 @@ func (s *server) adsLaunch(w http.ResponseWriter, r *http.Request) {
 	if ageMax < ageMin || ageMax > 65 {
 		ageMax = 65
 	}
-	file, hdr, err := r.FormFile("image")
+	file, hdr, err := r.FormFile("media")
 	if err != nil {
-		fail("Add an image for the ad (JPG or PNG).")
+		file, hdr, err = r.FormFile("image")
+	}
+	if err != nil {
+		fail("Add an image, GIF or video for the ad.")
 		return
 	}
 	defer file.Close()
 	ext := strings.ToLower(filepath.Ext(hdr.Filename))
-	if !imageExt[ext] {
-		fail("The ad image must be a JPG or PNG.")
+	isVideo := videoExt[ext]
+	isImage := imageExt[ext]
+	isGIF := gifExt[ext]
+	if !isVideo && !isImage && !isGIF {
+		fail("The ad file must be JPG, PNG, GIF, MP4 or MOV.")
 		return
 	}
 	path := filepath.Join(mediaDir(), randHex(16)+ext)
@@ -279,28 +285,50 @@ func (s *server) adsLaunch(w http.ResponseWriter, r *http.Request) {
 		step("ad set", err)
 		return
 	}
-	var img struct {
-		Images map[string]struct {
-			Hash string `json:"hash"`
-		} `json:"images"`
-	}
-	if err := postMultipart(ctx, base+"adimages", map[string]string{"access_token": tok}, "filename", path, &img); err != nil {
-		step("image upload", err)
-		return
-	}
-	hash := ""
-	for _, v := range img.Images {
-		hash = v.Hash
-	}
-	if hash == "" {
-		fail("Meta did not return an image hash.")
-		return
-	}
 	cta := f("cta")
 	if cta == "" {
 		cta = "LEARN_MORE"
 	}
-	spec := map[string]any{"page_id": pid, "link_data": map[string]any{"link": link, "message": cut(f("primary"), 125), "name": cut(f("headline"), 40), "description": cut(f("description"), 30), "image_hash": hash, "call_to_action": map[string]any{"type": cta, "value": map[string]any{"link": link}}}}
+	spec := map[string]any{"page_id": pid}
+	if isVideo {
+		var vid struct {
+			ID string `json:"id"`
+		}
+		if err := postMultipart(ctx, base+"advideos", map[string]string{"access_token": tok, "title": name, "description": cut(f("primary"), 500)}, "source", path, &vid); err != nil {
+			step("video upload", err)
+			return
+		}
+		if vid.ID == "" {
+			fail("Meta did not return a video ID.")
+			return
+		}
+		spec["video_data"] = map[string]any{
+			"video_id":       vid.ID,
+			"message":        cut(f("primary"), 125),
+			"title":          cut(f("headline"), 40),
+			"description":    cut(f("description"), 30),
+			"call_to_action": map[string]any{"type": cta, "value": map[string]any{"link": link}},
+		}
+	} else {
+		var img struct {
+			Images map[string]struct {
+				Hash string `json:"hash"`
+			} `json:"images"`
+		}
+		if err := postMultipart(ctx, base+"adimages", map[string]string{"access_token": tok}, "filename", path, &img); err != nil {
+			step("image upload", err)
+			return
+		}
+		hash := ""
+		for _, v := range img.Images {
+			hash = v.Hash
+		}
+		if hash == "" {
+			fail("Meta did not return an image or GIF hash.")
+			return
+		}
+		spec["link_data"] = map[string]any{"link": link, "message": cut(f("primary"), 125), "name": cut(f("headline"), 40), "description": cut(f("description"), 30), "image_hash": hash, "call_to_action": map[string]any{"type": cta, "value": map[string]any{"link": link}}}
+	}
 	sb, _ := json.Marshal(spec)
 	crForm := url.Values{"access_token": {tok}, "name": {name + " - creative"}, "object_story_spec": {string(sb)}}
 	if igid != "" {

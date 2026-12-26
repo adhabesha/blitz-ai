@@ -65,6 +65,10 @@ export function mountPublish(root,a,hooks){
   const lab=(t,el)=>{const l=h("label",null,t);l.style.display="block";l.style.marginTop="12px";l.appendChild(el);return l};
   const f=h("div","form");add(f,lab("Title",ui.title),lab("YouTube visibility",ui.priv),lab("Schedule (optional): ficx uploads at this time",ui.when));
   ui.go=h("button","bz-btn","Publish");ui.go.onclick=submit;
+  ui.paused=h("button","bz-btn ghost","Create paused ad campaign");ui.paused.title="Send this title, caption and media choice to the Run ads launcher. The campaign is always created PAUSED.";
+  ui.paused.onclick=()=>{const draft={name:ui.title.value.trim()||ui.topic.value.trim()||"Paused social ad",head:(ui.title.value||"").slice(0,40),prim:(ui.cap.value||"").slice(0,125),desc:"",topic:ui.topic.value||ui.title.value||"",link:lastPageLink||"",objective:"traffic"};
+    if(workspace){workspace.use(draft,"paid");return}
+    window.__bzAdDraft=draft;document.dispatchEvent(new CustomEvent("bz-goto",{detail:{kind:"runads"}}))};
   const shareWA=async()=>{const t=((ui.title.value?ui.title.value+"\n\n":"")+ui.cap.value).trim();if(!t&&!file){ui.msg.textContent="Choose a file or write a caption first.";return false}
     try{if(file&&navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],text:t});return true}}catch(e){if(e&&e.name==="AbortError")return false}
     window.open("https://wa.me/?text="+encodeURIComponent(t),"_blank","noopener");ui.msg.textContent="Your browser cannot attach the file for you. WhatsApp opened with the text: attach the video or photo in the group yourself.";return true};
@@ -72,7 +76,7 @@ export function mountPublish(root,a,hooks){
   ui.waChk=document.createElement("input");ui.waChk.type="checkbox";const wl=h("label","pub-wa");wl.style.cssText="display:flex;gap:8px;align-items:center;margin:8px 0";add(wl,ui.waChk,h("span",null,"Also share to a WhatsApp group when I press Publish (not for scheduled posts: a person has to tap send in WhatsApp)"));
   ui.go.onclick=async()=>{if(ui.waChk.checked&&!ui.when.value)shareWA();submit()};
   ui.msg=h("p","bz-mut");ui.bar=h("div","pubbar");ui.barI=h("i");ui.bar.appendChild(ui.barI);ui.bar.hidden=true;ui.jobs=h("div","pub-jobs");ui.sched=h("div","pub-sched");
-  add(w,ui.seg,ui.hint,lab("File",ui.file),ui.prev,f,lab("Caption / description",ui.cap),lab("Topic for AI (optional)",ui.topic),lab("How many hashtags",ui.hc),ui.ai,ui.opt,ui.per,ui.win,ui.winres,ui.viral,ui.chk,h("h4",null,"Post to"),ui.plats,ui.tt,wl,ui.go,ui.wa,ui.bar,ui.msg,ui.jobs,ui.sched);
+  add(w,ui.seg,ui.hint,lab("File",ui.file),ui.prev,f,lab("Caption / description",ui.cap),lab("Topic for AI (optional)",ui.topic),lab("How many hashtags",ui.hc),ui.ai,ui.opt,ui.per,ui.win,ui.winres,ui.viral,ui.chk,h("h4",null,"Post to"),ui.plats,ui.tt,wl,ui.go,ui.paused,ui.wa,ui.bar,ui.msg,ui.jobs,ui.sched);
   drawType();
   setTimeout(()=>{refresh().catch(()=>{})},0); // also load connections right away, in case the tab was opened before this page finished loading
   return refresh;
