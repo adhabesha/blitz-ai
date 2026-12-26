@@ -367,6 +367,9 @@ func (s *server) crmFlow(ctx context.Context, e flowEvent) {
 	if paused {
 		return
 	}
+	if e.wa && e.company != "" && e.media == "" && s.bookReply(ctx, e, cv) {
+		return
+	}
 	if e.wa && humanRequest.MatchString(e.text) {
 		pauseAgent(cv, "")
 		return

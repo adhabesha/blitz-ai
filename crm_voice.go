@@ -128,6 +128,10 @@ func (s *server) aiAnswer(ctx context.Context, e flowEvent, info string, cv map[
 		return false
 	}
 	reply, handoff := result.Reply, result.Handoff
+	hot := e.wa && e.company != "" && result.Rating == "hot" && !handoff
+	if hot {
+		reply = s.offerSlot(ctx, e, cv, reply)
+	}
 	if handoff {
 		pauseAgent(cv, "")
 	}
@@ -155,6 +159,9 @@ func (s *server) aiAnswer(ctx context.Context, e flowEvent, info string, cv map[
 	}
 	delete(cv, "lastError")
 	logMsg(cv, "out", reply)
+	if hot {
+		s.startFollow(ctx, e, cv)
+	}
 	cv["lastOutAt"], cv["status"] = time.Now(), "open"
 	if handoff {
 		cv["status"], cv["humanAt"] = "human", time.Now()

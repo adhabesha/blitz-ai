@@ -19,3 +19,20 @@ services:
         sync: false
       - key: GEMINI_MODEL
         value: gemini-3.5-flash-lite
+  - type: cron
+    name: ficx-appointments
+    runtime: go
+    schedule: "*/5 * * * *"
+    buildCommand: go build -o app .
+    startCommand: ./app appointments
+    envVars:
+      - key: FIREBASE_CREDENTIALS
+        sync: false
+      - key: FIREBASE_PROJECT_ID
+        sync: false
+      - key: STATE_SECRET
+        sync: false
+      - key: WA_DAILY_MESSAGES
+        sync: false
+      - key: WA_DAILY_TOKENS
+        sync: false

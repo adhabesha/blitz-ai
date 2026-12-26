@@ -41,6 +41,9 @@ func (s *server) crmAI(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		on, info := s.aiSettings(c.ctx, c.wid, c.cid)
 		out := map[string]any{"on": on, "info": info, "ready": aiReady()}
+		if d, err := s.bookingSettings(c.wid, c.cid).Get(c.ctx); err == nil {
+			out["booking"] = d.Data()
+		}
 		if c.cid != "" && c.can("integrations", 'e') {
 			if _, data, ok := s.coDoc(c.ctx, c.uid, c.cid); ok {
 				out["companyId"], out["setup"] = c.cid, data["setup"]
@@ -54,6 +57,7 @@ func (s *server) crmAI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
+		Booking             *bookingConfig
 		CompanyID, DraftURL string
 		Setup               *companySetup
 		On, Generate        bool
@@ -63,8 +67,20 @@ func (s *server) crmAI(w http.ResponseWriter, r *http.Request) {
 	if !readBody(w, r, &in, 512<<10) {
 		return
 	}
-	if in.CompanyID != c.cid && (in.CompanyID != "" || in.Setup != nil) {
+	if in.CompanyID != c.cid && (in.CompanyID != "" || in.Setup != nil || in.Booking != nil) {
 		http.Error(w, "Company changed. Reopen setup.", 409)
+		return
+	}
+	if b := in.Booking; b != nil {
+		if c.cid == "" || !b.valid() {
+			http.Error(w, "Check the UTC dates and template names and languages.", 400)
+			return
+		}
+		if _, err := s.bookingSettings(c.wid, c.cid).Set(c.ctx, b); err != nil {
+			http.Error(w, "Could not save booking settings.", 500)
+			return
+		}
+		jsonOut(w, map[string]bool{"ok": true})
 		return
 	}
 	if in.DraftURL != "" {

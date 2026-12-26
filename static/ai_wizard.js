@@ -55,6 +55,7 @@ window.aiWizard = async function (api) {
     return {company,offerings,...pick(x,{...rules,whatsapp:1,knowledge:1})};
   }
   const companyMode = !!st.companyId;
+  const booking = st.booking || {};
   let setup = {...(st.setup || {}), company:{...st.setup?.company,name:st.name || "",website:st.website || ""}, offerings:st.setup?.offerings || []};
   let info = setup.knowledge ?? st.info ?? "", sites = "", step = st.setup?.step || 0;
   const post = body => api("POST","/api/crm/ai",{...body, companyId:st.companyId});
@@ -133,6 +134,10 @@ window.aiWizard = async function (api) {
   function rulesPage(p) {
     p.append(el("p","Adjust points with fit=20 timeline=25 area=15 budget=15 decision=10 meeting=15. Hot starts at 70 and warm at 40. Follow-up notes and templates do not send automatically."));
     inputs(p,setup,rules,true);
+    p.append(el("h3","WhatsApp appointments"),el("p","Enter one available start per line in UTC, like 2030-05-21 14:30. Hot leads can reply BOOK. Use approved templates without variables (name en_US) for opted-in customers. Leave a template blank to disable that series."));
+    inputs(p,booking,{slots:"Available times (UTC)"},true);
+    inputs(p,booking,{follow:"Follow-up template · days 0, 1, 3, 7, 14",reminder:"Reminder template · 24 hours, 2 hours and 15 minutes before"});
+    p.append(button("Save appointment settings",async()=>{try{await post({booking});alert("Appointment settings saved.")}catch(x){alert(x.message)}}));
   }
   async function persist(index) {
     if(companyMode) {

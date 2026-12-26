@@ -60,8 +60,14 @@ func (s *server) acceptWA(ctx context.Context, e flowEvent) bool {
 			return err
 		}
 		word := consentWord(e.text)
+		x["lastEvent"] = e.mid
 		if word != "" && !e.at.Before(timeOf(x["consentAt"])) {
 			x["optOut"], x["optIn"], x["consentAt"] = word == "stop", word == "start", e.at
+			if word == "stop" && e.company != "" {
+				if err := tx.Delete(s.jobRef(e)); err != nil {
+					return err
+				}
+			}
 		}
 		if x["blocked"] != true && x["optOut"] != true && time.Since(e.at) < 24*time.Hour && !e.at.After(time.Now().Add(time.Minute)) {
 			if time.Since(timeOf(x["since"])) >= time.Minute {

@@ -80,6 +80,14 @@ func main() {
 		},
 	}
 
+	if len(os.Args) == 2 && os.Args[1] == "appointments" {
+		ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
+		defer cancel()
+		if err := s.runAppointments(ctx); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	s.loadConfig(ctx)
 	go func() {
 		for range time.Tick(2 * time.Minute) {
