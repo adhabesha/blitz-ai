@@ -56,3 +56,15 @@ func TestRaEvalBiz(t *testing.T) {
 		t.Fatal("pending -> warn")
 	}
 }
+
+func TestRaPostRows(t *testing.T) {
+	now := time.Now()
+	sn := &socialSnap{Posts: []socialPost{{ID: "a", Text: "old", When: now.Add(-48 * time.Hour), Likes: 1}, {ID: "b", Text: "new", When: now, Likes: 9, Views: 100}, {ID: "c", When: now.Add(-24 * time.Hour)}}}
+	rows := raPostRows("instagram", sn, 2)
+	if len(rows) != 2 || rows[0].ID != "b" || rows[1].ID != "c" || rows[0].Views != 100 || rows[0].Platform != "instagram" {
+		t.Fatalf("got %+v", rows)
+	}
+	if raPostRows("x", nil, 5) != nil {
+		t.Fatal("nil snap -> nil")
+	}
+}

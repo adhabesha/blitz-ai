@@ -46,6 +46,7 @@ func registerRunAds(mux *http.ServeMux, s *server) {
 	})
 	mux.HandleFunc("/api/runads/readiness", s.raReadiness)
 	mux.HandleFunc("/api/runads/state", s.raState)
+	mux.HandleFunc("/api/runads/posts", s.raPosts)
 }
 
 // ---------- pure helpers (unit tested) ----------
@@ -474,4 +475,82 @@ func (s *server) raState(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "method not allowed", 405)
 	}
+}
+
+// ---------- recent posts with their numbers (read-only, from the accounts already connected in Blitz) ----------
+
+type raPostRow struct {
+	Platform string  `json:"platform"`
+	ID       string  `json:"id"`
+	Text     string  `json:"text"`
+	URL      string  `json:"url"`
+	When     string  `json:"when"`
+	Likes    float64 `json:"likes"`
+	Comments float64 `json:"comments"`
+	Shares   float64 `json:"shares"`
+	Views    float64 `json:"views"`
+}
+
+func raPostRows(platform string, sn *socialSnap, max int) []raPostRow {
+	if sn == nil {
+		return nil
+	}
+	ps := append([]socialPost(nil), sn.Posts...)
+	sort.Slice(ps, func(i, j int) bool { return ps[i].When.After(ps[j].When) })
+	if len(ps) > max {
+		ps = ps[:max]
+	}
+	out := make([]raPostRow, 0, len(ps))
+	for _, p := range ps {
+		out = append(out, raPostRow{Platform: platform, ID: p.ID, Text: raClip(p.Text, 140), URL: p.URL, When: p.When.UTC().Format(time.RFC3339), Likes: p.Likes, Comments: p.Comments, Shares: p.Shares, Views: p.Views})
+	}
+	return out
+}
+
+func (s *server) raPosts(w http.ResponseWriter, r *http.Request) {
+	uid, err := s.uid(r)
+	if err != nil {
+		http.Error(w, "unauthorized", 401)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+	defer cancel()
+	var mu sync.Mutex
+	var rows []raPostRow
+	var notes []string
+	var wg sync.WaitGroup
+	for _, id := range []string{"facebook", "instagram", "tiktok"} {
+		id := id
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			t, e := s.validToken(ctx, uid, provOf(id))
+			if e != nil {
+				mu.Lock()
+				notes = append(notes, id+": not connected")
+				mu.Unlock()
+				return
+			}
+			var sn *socialSnap
+			switch id {
+			case "facebook":
+				sn, e = fetchFacebook(ctx, t.Access)
+			case "instagram":
+				sn, e = fetchInstagram(ctx, t.Access)
+			default:
+				sn, e = fetchTikTok(ctx, t.Access)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if e != nil || sn == nil {
+				notes = append(notes, id+": posts could not be read")
+				return
+			}
+			rows = append(rows, raPostRows(id, sn, 30)...)
+		}()
+	}
+	wg.Wait()
+	sort.Strings(notes)
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{"posts": rows, "notes": notes})
 }

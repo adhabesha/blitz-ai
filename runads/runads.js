@@ -1,4 +1,6 @@
 import * as L from "./logic.js";
+import { openSetup, mountPanels, loadGuides, guideFor } from "./setup.js";
+import { mountBooster } from "./booster.js";
 
 const $ = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
 const add = (p, ...k) => { for (const x of k) if (x) p.appendChild(x); return p; };
@@ -49,6 +51,7 @@ async function load(force) {
   err = "";
   try {
     if (!plan) plan = await (await fetch("/runads/plan.json", { cache: "no-cache" })).json();
+    await loadGuides().catch(() => {});
     const st = await api("GET", "/api/runads/state");
     state = Object.assign(L.newState(plan), st.state || {});
     log = st.log || [];
@@ -79,6 +82,8 @@ function reqRow(item) {
     }
     if (r.kind === "connect" && (item.level === "fail" || item.level === "unknown")) add(right, btn("Connect", "pri", () => connect(r)));
     if (r.kind === "connect" && item.level === "warn") add(right, btn("Reconnect", "", () => connect(r)));
+    const gid = guideFor(r.id);
+    if (gid) add(right, btn("Step-by-step guide", "", () => openSetup(gid)));
     add(right, btn(ui.how.has(r.id) ? "Hide guide" : "How to fix", "", () => { ui.how.has(r.id) ? ui.how.delete(r.id) : ui.how.add(r.id); render(); }));
     const canConfirm = r.kind !== "connect" && (item.level === "open" || item.level === "unknown");
     if (canConfirm) add(right, btn("I did this", "pri", () => { state.reqs[r.id] = { status: "confirmed", at: new Date().toISOString() }; save("confirm", r.id, r.label); render(); }));
@@ -314,7 +319,7 @@ function timeline() {
 function render() {
   if (!ov || ov.hidden) return;
   const keep = ov.scrollTop, w = $("div", "ra-wrap");
-  const top = $("div", "ra-top"); add(top, $("h2", null, "Run Ads · organic to paid")); add(top, btn("Close", "", close));
+  const top = $("div", "ra-top"); add(top, $("h2", null, "Run Ads · organic to paid")); add(top, btn("Setup guides", "", () => openSetup())); add(top, btn("Close", "", close));
   add(w, top);
   if (err) { const e = $("div", "ra-stop", err); add(w, e); }
   if (!loaded) add(w, $("p", "ra-mut", "Loading…"));
@@ -338,7 +343,7 @@ function place() {
 }
 function open() {
   ov.hidden = false; place();
-  prevOn = [...document.querySelectorAll(".bz-nav.on")]; prevOn.forEach(n => n.classList.remove("on"));
+  { const cur = [...document.querySelectorAll(".bz-nav.on")].filter(n => n.id !== "ra-nav" && n.id !== "pb-nav"); if (cur.length) window.__bzPrev = cur; prevOn = window.__bzPrev || []; prevOn.forEach(n => n.classList.remove("on")); }
   const me = document.getElementById("ra-nav"); if (me) me.classList.add("on");
   render(); if (!loaded) load(); else recheck();
 }
@@ -352,6 +357,8 @@ function mount() {
   if (side) { const adm = document.getElementById("admin-link"); adm ? side.insertBefore(b, adm) : side.appendChild(b); } else document.body.appendChild(b);
   document.addEventListener("click", e => { const n = e.target.closest && e.target.closest(".bz-nav"); if (n && n.id !== "ra-nav" && ov && !ov.hidden) { ov.hidden = true; b.classList.remove("on"); prevOn = []; } }, true);
   window.addEventListener("resize", () => { if (!ov.hidden) place(); });
+  mountPanels();
+  mountBooster();
   try { if (sessionStorage.getItem("runads_return")) { sessionStorage.removeItem("runads_return"); setTimeout(open, 2500); } } catch (e) {}
 }
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount); else mount();

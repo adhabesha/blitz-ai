@@ -1,0 +1,112 @@
+// Beginner setup guides for connecting accounts (Google, Meta, WhatsApp, LinkedIn, TikTok).
+// Shown as a guide button on the Connected Google and Connected social tabs, and inside Run Ads.
+const $ = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
+const add = (p, ...k) => { for (const x of k) if (x) p.appendChild(x); return p; };
+let data = null, ov = null, cur = null, apiFn = null;
+const KEY = "blitz_setup_v1";
+const GROUPS = { google: "Google (YouTube, Analytics, Business Profile, Ads)", meta: "Facebook, Instagram and Meta ads", other: "WhatsApp, LinkedIn and TikTok" };
+
+function prog() { try { return JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { return {}; } }
+function setProg(id, i, on) { const p = prog(); const s = new Set((p[id] || {}).done || []); on ? s.add(i) : s.delete(i); p[id] = { done: [...s] }; try { localStorage.setItem(KEY, JSON.stringify(p)); } catch (e) {} }
+const doneOf = id => new Set((prog()[id] || {}).done || []);
+
+export async function loadGuides() {
+  if (data) return data;
+  data = await (await fetch("/runads/guides.json", { cache: "no-cache" })).json();
+  return data;
+}
+export const guideFor = reqId => (data && data.guideFor && data.guideFor[reqId]) || null;
+
+export async function getApi() {
+  if (apiFn) return apiFn;
+  if (globalThis.__RUNADS_API) return (apiFn = globalThis.__RUNADS_API);
+  try { const m = await import("/static/ui.js"); if (m.api) return (apiFn = m.api); } catch (e) {}
+  const { getAuth } = await import("https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js");
+  const a = getAuth();
+  return (apiFn = async (m, p, b) => {
+    const tok = await a.currentUser.getIdToken();
+    const r = await fetch(p, { method: m, headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" }, body: b ? JSON.stringify(b) : undefined });
+    if (!r.ok) throw new Error(await r.text());
+    return r.json();
+  });
+}
+async function connect(c, msgEl) {
+  try {
+    const api = await getApi();
+    const res = c.type === "google" ? await api("POST", "/api/google/start") : await api("POST", "/api/social/start", { provider: c.provider });
+    location.href = res.url;
+  } catch (e) { msgEl.textContent = "Could not start the connection: " + e.message + " (the Blitz owner may need to finish SETUP-SOCIAL.md)."; }
+}
+const btn = (label, cls, fn) => { const b = $("button", "ra-b " + (cls || ""), label); b.onclick = fn; return b; };
+const link = l => { const a = $("a", "ra-b", l.l + " ↗"); a.href = l.u; a.target = "_blank"; a.rel = "noopener"; return a; };
+
+function ensure() {
+  if (ov) return;
+  ov = $("div", "su-ov"); ov.id = "su-ov"; ov.hidden = true; document.body.appendChild(ov);
+}
+export async function openSetup(id) {
+  await loadGuides(); ensure();
+  const g = id && data.guides.find(x => x.id === id);
+  if (g) { const d = doneOf(g.id); let i = 0; while (i < g.steps.length - 1 && d.has(i)) i++; cur = { id: g.id, i }; } else cur = null;
+  ov.hidden = false; render();
+}
+function close() { ov.hidden = true; }
+
+function picker(w) {
+  add(w, $("h2", null, "Account setup guides"));
+  add(w, $("p", "ra-mut", "New to this? Pick an account and follow the steps one at a time. Each step says what to click, where to go and what you should see. Your progress is saved in this browser."));
+  Object.entries(GROUPS).forEach(([k, lab]) => {
+    const gs = data.guides.filter(g => g.group === k); if (!gs.length) return;
+    add(w, $("h3", null, lab)); const grid = $("div", "su-g");
+    gs.forEach(g => { const n = doneOf(g.id).size, c = $("div"); add(c, $("h4", null, g.title), $("div", "ra-mut", g.short), $("div", "ra-mut", "Time: " + g.time), $("div", "ra-mut", "You need: " + g.who));
+      const b = btn(n ? "Continue (" + n + "/" + g.steps.length + ")" : "Start", "pri", () => openSetup(g.id)); b.style.marginTop = "8px"; add(c, b); add(grid, c); });
+    add(w, grid);
+  });
+}
+function wizard(w, g) {
+  const d = doneOf(g.id), s = g.steps[cur.i];
+  add(w, btn("← All guides", "", () => { cur = null; render(); }));
+  add(w, $("h2", null, g.title));
+  add(w, $("p", "ra-mut", "You need: " + g.who + "  ·  Time: " + g.time));
+  const dots = $("div", "su-dots");
+  g.steps.forEach((_, i) => { const x = $("i", (d.has(i) ? "done " : "") + (i === cur.i ? "cur" : ""), d.has(i) ? "✓" : String(i + 1)); x.onclick = () => { cur.i = i; render(); }; dots.appendChild(x); });
+  add(w, dots);
+  const card = $("div", "ra-card");
+  add(card, $("div", "ra-mut", "Step " + (cur.i + 1) + " of " + g.steps.length), $("h3", null, s.t));
+  if (s.why) add(card, $("p", "ra-mut", s.why));
+  const ol = $("ol", "su-do"); s.do.forEach(x => add(ol, $("li", null, x))); add(card, ol);
+  if (s.links.length) { const lk = $("div", "ra-btns"); s.links.forEach(l => add(lk, link(l))); add(card, lk); }
+  if (s.see) add(card, $("div", "su-see", "You should see: " + s.see));
+  if (s.stuck) add(card, $("div", "su-stuck", "If it is not working: " + s.stuck));
+  const msg = $("p", "ra-mut");
+  const last = cur.i === g.steps.length - 1, bar = $("div", "ra-btns"); bar.style.marginTop = "12px";
+  if (cur.i > 0) add(bar, btn("Back", "", () => { cur.i--; render(); }));
+  if (last && g.connect && /Connect it to Blitz|Connect/.test(s.t)) add(bar, btn("Connect now", "pri", () => connect(g.connect, msg)));
+  add(bar, btn(last ? "Done ✓ Finish" : "I did this ✓ Next", last && g.connect ? "" : "pri", () => { setProg(g.id, cur.i, true); if (last) { cur = null; } else cur.i++; render(); }));
+  if (!last) add(bar, btn("Skip", "", () => { cur.i++; render(); }));
+  if (d.has(cur.i)) add(bar, btn("Mark not done", "", () => { setProg(g.id, cur.i, false); render(); }));
+  add(card, bar, msg); add(w, card);
+}
+function render() {
+  const keep = ov.scrollTop, w = $("div", "su-wrap");
+  const top = $("div", "ra-top"); add(top, $("div", "ra-mut", "Blitz setup guides")); top.firstChild.style.flex = "1"; add(top, btn("Close", "", close)); add(w, top);
+  const g = cur && data.guides.find(x => x.id === cur.id);
+  if (g) wizard(w, g); else picker(w);
+  ov.innerHTML = ""; ov.appendChild(w); ov.scrollTop = g ? 0 : keep;
+}
+
+// Adds a "Setup guide" box to the Connected Google and Connected social tabs.
+export async function mountPanels() {
+  try { await loadGuides(); } catch (e) { return; }
+  const defs = [["f-google", ["google"], "Connected Google"], ["f-socialc", ["meta", "other"], "Connected social"]];
+  defs.forEach(([pid, groups, name]) => {
+    const p = document.getElementById(pid); if (!p || p.querySelector("[data-su]")) return;
+    const box = $("div", "su-panel wide"); box.dataset.su = "1";
+    add(box, $("b", null, "New to this? Set up the accounts step by step"));
+    add(box, $("div", "ra-mut", "No technical knowledge needed. Follow the guide for each account, then press Connect."));
+    const bar = $("div", "ra-btns");
+    data.guides.filter(g => groups.includes(g.group)).forEach(g => { const n = doneOf(g.id).size; add(bar, btn(g.title + (n ? " (" + n + "/" + g.steps.length + ")" : ""), "", () => openSetup(g.id))); });
+    add(bar, btn("All setup guides", "pri", () => openSetup()));
+    add(box, bar); p.insertBefore(box, p.firstChild);
+  });
+}
