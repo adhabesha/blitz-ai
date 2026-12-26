@@ -223,6 +223,12 @@ func platformVerdict(p string, sp pubSpec, info *vidInfo, iw, ih int) verdict {
 		}
 		return verdict{}
 	}
+	if sp.Type == "gif" {
+		if p == "facebook" || p == "telegram" {
+			return verdict{Note: "Posted as an animated GIF."}
+		}
+		return verdict{Block: "This platform does not accept GIF uploads. Choose a video or image instead."}
+	}
 	if info == nil {
 		return verdict{Block: "Could not read the video. Export it as MP4 (H.264) or MOV and try again."}
 	}

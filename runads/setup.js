@@ -13,6 +13,22 @@ const doneOf = id => new Set((prog()[id] || {}).done || []);
 export async function loadGuides() {
   if (data) return data;
   data = await (await fetch("/runads/guides.json", { cache: "no-cache" })).json();
+  if (!data.guides.find(g => g.id === "youtube-ads")) {
+    data.guides.push({
+      id: "youtube-ads", title: "YouTube ad campaign",
+      short: "Build In-Feed and Shorts video campaigns with verified video, billing and tracking.",
+      group: "google", who: "A verified YouTube channel, Google Ads account, company card and a 9:16 or 16:9 video.",
+      time: "35 minutes",
+      steps: [
+        {t:"Verify the YouTube channel", do:["Open YouTube Studio and confirm the business channel is verified.","Upload or record a 9:16 Short and a 16:9 demo video.","Do not use copyrighted music or reused campaign footage."],links:[{l:"YouTube Studio",u:"https://studio.youtube.com"}],why:"YouTube ads need a channel and advertiser-safe, owned media.",see:"The channel is verified and the videos are public or unlisted.",stuck:"Finish phone verification before creating the campaign."},
+        {t:"Prepare conversion tracking", do:["In Google Ads create one primary conversion for a demo, lead or qualified WhatsApp response.","Install the tag through Google Tag Manager.","Submit a test conversion and confirm Tag Manager Preview fires."],links:[{l:"Google Ads",u:"https://ads.google.com"},{l:"Google Tag Manager",u:"https://tagmanager.google.com"}],why:"A video campaign should optimize for a real enquiry, not likes.",see:"The conversion has recent test activity.",stuck:"Do not launch if the test does not reach Google Ads."},
+        {t:"Create the campaign paused", do:["In Google Ads choose Create campaign, then Expert mode.","Choose Video, the demand-gen or a single-video in-stream objective that matches the result, and New campaign.","Set the country, language, bidding and budget.","Use separate ad groups for 9:16 Shorts and 16:9 in-stream formats.","Paste the HTTPS destination and add an approved ad name."],links:[{l:"Create a YouTube ad",u:"https://ads.google.com"}],why:"A separate campaign and budget per format keeps data clean.",see:"The campaign is created as paused or draft, not running.",stuck:"If guided mode appears, choose Skip guided setup or Expert mode."},
+        {t:"Review creative and compliance", do:["Upload each video, verify the thumbnail and end card.","Check audio, captions, first 5-second hook and a clear CTA.","Remove sensitive, misleading or unsupported claims.","Preview on mobile and desktop."],links:[{l:"YouTube advertiser policies",u:"https://support.google.com/youtube/answer/6162278"}],why:"YouTube rejects some claims and short hooks lose attention.",see:"Creative preview, destination and CTA are correct.",stuck:"Fix policy warnings before setting the campaign live."},
+        {t:"Review and launch", do:["Confirm the monthly cap and daily budget.","Ask a second approver to review audience, bid, videos and destination.","Use the platform control to activate only after approval.","Record the campaign ID and spend in Blitz tracking."],links:[],why:"No ad spend is taken by the setup wizard automatically.",see:"The campaign status changes from paused to active only after your approval.",stuck:"Keep it paused if tracking or the destination is not proven."}
+      ],
+      ready:["google"], connect:{type:"google"}
+    });
+  }
   return data;
 }
 export const guideFor = reqId => (data && data.guideFor && data.guideFor[reqId]) || null;

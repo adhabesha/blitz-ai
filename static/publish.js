@@ -2,12 +2,14 @@ import{h,add,api,copyBox}from"./ui.js";
 
 const TYPES={
   short:{label:"Short / Reel",hint:"Vertical video (9:16), up to about 3 minutes. Goes to YouTube Shorts, TikTok, Facebook Reels and Instagram Reels.",accept:"video/mp4,video/quicktime",plats:["youtube","tiktok","facebook","instagram","telegram"]},
+  reel:{label:"Reel / Short",hint:"Choose Reel, Short or TikTok explicitly. A Reel is never sent as a normal video.",accept:"video/mp4,video/quicktime",plats:["tiktok","facebook","instagram","telegram"]},
   video:{label:"Normal video",hint:"Landscape or square video. Goes to YouTube, Facebook and Instagram (Instagram publishes all videos as Reels).",accept:"video/mp4,video/quicktime",plats:["youtube","facebook","instagram","telegram"]},
-  image:{label:"Image",hint:"JPG works everywhere (Instagram does not accept PNG through its API). Goes to Facebook and Instagram.",accept:"image/jpeg,image/png",plats:["facebook","instagram","telegram"]}
+  image:{label:"Image",hint:"JPG works everywhere (Instagram does not accept PNG through its API). Goes to Facebook and Instagram.",accept:"image/jpeg,image/png",plats:["facebook","instagram","telegram"]},
+  gif:{label:"GIF",hint:"Animated GIF. YouTube and Instagram cannot be used for this format.",accept:"image/gif",plats:["facebook","telegram"]}
 };
 const PN={youtube:"YouTube",facebook:"Facebook Page",instagram:"Instagram",tiktok:"TikTok",telegram:"Telegram"};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-let workspace=null,per={},auth,conn={},type="short",plats=new Set(),file=null,ui={},meta=null,tt=null,ttInfo=null;
+let workspace=null,per={},formats={},auth,conn={},type="short",plats=new Set(),file=null,ui={},meta=null,tt=null,ttInfo=null;
 function verdict(p){
   if(p==="telegram"&&file){const mb=file.size/1048576;if(type==="image"&&mb>10)return{block:"photo over 10 MB"};if(type!=="image"&&mb>50)return{block:"video over 50 MB"};return{}}
   if(!meta)return{};
@@ -123,6 +125,16 @@ function drawPlats(){
     const b=h("button","chip"+(plats.has(p)?" on":"")+(usable?"":" off"),PN[p]+(!okType?" (not for this type)":!connected?" (connect first)":!okSched?" (can't schedule)":v.block?" - "+v.block:""));
     b.onclick=()=>{if(!usable)return;if(plats.has(p))plats.delete(p);else plats.add(p);drawPlats()};
     ui.plats.appendChild(b);
+    if(plats.has(p)){
+      const opts=p==="youtube"?["short","video"]:p==="instagram"?["reel","video"]:p==="tiktok"?["short","reel","video"]:p==="facebook"?["reel","video","image","gif"]:["image","gif","video"];
+      const sel=h("select");sel.setAttribute("aria-label",PN[p]+" post format");
+      for(const v of opts){const o=h("option",null,v==="short"?"YouTube Short":v==="reel"?"Reel":v==="gif"?"GIF":v==="image"?"Image":"Normal video");o.value=v;sel.appendChild(o)}
+      if(!formats[p])formats[p]=type==="reel"?"reel":type==="short"&&p==="youtube"?"short":type==="short"?"reel":type;
+      if(!opts.includes(formats[p]))formats[p]=opts[0];
+      sel.value=formats[p];sel.onchange=()=>{formats[p]=sel.value;drawPlats()};
+      ui.plats.appendChild(h("span","pub-format","Format: "));
+      ui.plats.appendChild(sel);
+    }
     if(plats.has(p)&&v.note)ui.plats.appendChild(h("p","bz-mut pub-note",PN[p]+": "+v.note));
   }
   drawTT();drawCheck();if(ui.per)drawPer();
@@ -364,6 +376,7 @@ async function submit(){
   if(plats.has("tiktok")){const e=ttCheck();if(e){ui.msg.textContent=e;return}}
   const fd=new FormData();
   fd.append("type",type);fd.append("title",ui.title.value);fd.append("caption",ui.cap.value);fd.append("privacy",ui.priv.value);fd.append("platforms",list.join(","));
+  for(const p of list){if(formats[p])fd.append("format_"+p,formats[p])}
   for(const p of list){const d=per[p];if(!d)continue;
     if(d.title)fd.append("title_"+p,d.title);if(d.caption)fd.append("caption_"+p,d.caption);if(d.tags)fd.append("tags_"+p,d.tags)}
   if(plats.has("tiktok")){

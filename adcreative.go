@@ -96,10 +96,13 @@ func (s *server) adCreative(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	plat := map[string]string{
-		"meta":      "Meta (Facebook and Instagram feed and Reels), vertical 9:16 for Reels and Stories, 4:5 for feed",
-		"reels":     "Instagram Reels, vertical 9:16, 15-30 seconds, sound on, captions on screen",
-		"tiktok":    "TikTok In-Feed ads, vertical 9:16, 15-34 seconds, native creator style, trending-sound friendly",
-		"stories":   "Instagram and Facebook Stories, vertical 9:16, 6-15 seconds, tap-forward friendly",
+		"meta":     "Meta (Facebook and Instagram feed and Reels), vertical 9:16 for Reels and Stories, 4:5 for feed",
+		"reels":    "Instagram Reels, vertical 9:16, 15-30 seconds, sound on, captions on screen",
+		"tiktok":   "TikTok In-Feed ads, vertical 9:16, 15-34 seconds, native creator style, trending-sound friendly",
+		"stories":  "Instagram and Facebook Stories, vertical 9:16, 6-15 seconds, tap-forward friendly",
+		"whatsapp": "WhatsApp click-to-chat ad, vertical 9:16 or 1:1, concise CTA and a direct WhatsApp response",
+		"youtube":  "YouTube ad, 16:9 in-stream or 9:16 Shorts, strong hook in 5 seconds and clear end screen CTA",
+		"video":    "Paid video ad, with platform-specific vertical and square variants",
 	}[in.Platform]
 	if plat == "" {
 		plat = "Meta (Facebook and Instagram)"

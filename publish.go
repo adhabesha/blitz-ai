@@ -29,6 +29,7 @@ type pubSpec struct {
 	Dur                                      float64
 	Notes                                    map[string]string
 	FBReel                                   bool
+	Formats                                  map[string]string
 	TT                                       ttOpts
 	Keep                                     bool                // keep the file after publishing (scheduler removes it)
 	Per                                      map[string]platText // text written separately for each platform
@@ -46,9 +47,19 @@ type platText struct {
 func (sp pubSpec) forPlat(p string) pubSpec {
 	t, ok := sp.Per[p]
 	if !ok || (strings.TrimSpace(t.Title) == "" && strings.TrimSpace(t.Caption) == "") {
+		if sp.Formats != nil {
+			if f := strings.TrimSpace(sp.Formats[p]); f != "" {
+				sp.Type = f
+			}
+		}
 		return sp
 	}
 	sp.Title, sp.Caption, sp.Tags = strings.TrimSpace(t.Title), strings.TrimSpace(t.Caption), t.Tags
+	if sp.Formats != nil {
+		if f := strings.TrimSpace(sp.Formats[p]); f != "" {
+			sp.Type = f
+		}
+	}
 	return sp
 }
 
@@ -116,7 +127,8 @@ var jobs = struct {
 var (
 	videoExt  = map[string]bool{".mp4": true, ".mov": true, ".m4v": true}
 	imageExt  = map[string]bool{".jpg": true, ".jpeg": true, ".png": true}
-	typePlats = map[string][]string{"short": {"youtube", "tiktok", "facebook", "instagram", "telegram"}, "video": {"youtube", "facebook", "instagram", "telegram"}, "image": {"facebook", "instagram", "telegram"}}
+	gifExt    = map[string]bool{".gif": true}
+	typePlats = map[string][]string{"short": {"youtube", "tiktok", "facebook", "instagram", "telegram"}, "reel": {"tiktok", "facebook", "instagram", "telegram"}, "video": {"youtube", "facebook", "instagram", "telegram"}, "image": {"facebook", "instagram", "telegram"}, "gif": {"facebook", "telegram"}}
 	reMedia   = regexp.MustCompile(`^[0-9a-f]{32}\.[a-z0-9]{3,4}$`)
 )
 
@@ -194,8 +206,8 @@ func (s *server) publish(w http.ResponseWriter, r *http.Request) {
 		}
 		if part.FormName() == "file" && part.FileName() != "" {
 			ext = strings.ToLower(filepath.Ext(part.FileName()))
-			if !videoExt[ext] && !imageExt[ext] {
-				fail("Use an MP4/MOV video or a JPG/PNG image.")
+			if !videoExt[ext] && !imageExt[ext] && !gifExt[ext] {
+				fail("Use an MP4/MOV video, JPG/PNG image or GIF.")
 				return
 			}
 			path = filepath.Join(mediaDir(), randHex(16)+ext)
@@ -222,13 +234,29 @@ func (s *server) publish(w http.ResponseWriter, r *http.Request) {
 		fail("Choose a post type and a file.")
 		return
 	}
-	if (typ == "image") != imageExt[ext] {
-		fail("The file doesn't match the post type (images need JPG/PNG, videos MP4/MOV).")
+	if typ == "image" && !imageExt[ext] {
+		fail("The file doesn't match the post type (images need JPG/PNG, videos MP4/MOV, GIFs need GIF).")
+		return
+	}
+	if typ == "gif" && !gifExt[ext] {
+		fail("Choose a GIF file for the GIF post type.")
+		return
+	}
+	if (typ == "short" || typ == "reel" || typ == "video") && !videoExt[ext] {
+		fail("The file doesn't match the post type (shorts, reels and normal videos need MP4/MOV).")
 		return
 	}
 	sp := pubSpec{Type: typ, Title: strings.TrimSpace(fields["title"]), Caption: strings.TrimSpace(fields["caption"]), Privacy: fields["privacy"], Path: path, Ext: ext, Size: size}
 	if sp.Privacy != "public" && sp.Privacy != "unlisted" {
 		sp.Privacy = "private"
+	}
+	for _, pl := range []string{"youtube", "instagram", "tiktok", "facebook", "telegram"} {
+		if f := strings.TrimSpace(fields["format_"+pl]); f != "" {
+			if sp.Formats == nil {
+				sp.Formats = map[string]string{}
+			}
+			sp.Formats[pl] = f
+		}
 	}
 	for _, pl := range []string{"youtube", "instagram", "tiktok", "facebook", "telegram"} {
 		pt := platText{Title: strings.TrimSpace(fields["title_"+pl]), Caption: strings.TrimSpace(fields["caption_"+pl])}
@@ -294,7 +322,10 @@ func (s *server) publish(w http.ResponseWriter, r *http.Request) {
 			sp.FBReel = info.W <= info.H && info.Dur >= 3 && info.Dur <= 90
 		}
 	}
-	verd := preflight(sp, info, iw, ih)
+	verd := map[string]verdict{}
+	for _, p := range sp.Platforms {
+		verd[p] = platformVerdict(p, sp.forPlat(p), info, iw, ih)
+	}
 	sp.Notes = map[string]string{}
 	job := &pubJob{UID: uid, Created: time.Now()}
 	runnable := 0
@@ -610,7 +641,7 @@ func (s *server) pubFacebook(ctx context.Context, uid string, sp pubSpec) (strin
 		sched["scheduled_publish_time"] = strconv.FormatInt(sp.Schedule.Unix(), 10)
 		note = "Scheduled on " + name + " for " + sp.Schedule.Local().Format("2006-01-02 15:04")
 	}
-	if sp.Type == "image" {
+	if sp.Type == "image" || sp.Type == "gif" {
 		f := map[string]string{"access_token": ptok, "caption": caption}
 		for k, v := range sched {
 			f[k] = v
@@ -628,7 +659,7 @@ func (s *server) pubFacebook(ctx context.Context, uid string, sp pubSpec) (strin
 		}
 		return "https://www.facebook.com/" + id, note, nil
 	}
-	if sp.Type == "short" && sp.Schedule == nil && sp.FBReel {
+	if (sp.Type == "short" || sp.Type == "reel") && sp.Schedule == nil && sp.FBReel {
 		link, rerr := s.fbReel(ctx, pid, ptok, caption, sp)
 		if rerr == nil {
 			return link, note + " as a Reel", nil
@@ -772,7 +803,11 @@ func (s *server) pubInstagram(ctx context.Context, uid string, sp pubSpec) (stri
 	if sp.Type == "image" {
 		form.Set("image_url", sp.mediaURL())
 	} else {
-		form.Set("media_type", "REELS")
+		if sp.Type == "reel" || sp.Type == "short" {
+			form.Set("media_type", "REELS")
+		} else {
+			form.Set("media_type", "VIDEO")
+		}
 		form.Set("video_url", sp.mediaURL())
 		form.Set("share_to_feed", "true")
 	}

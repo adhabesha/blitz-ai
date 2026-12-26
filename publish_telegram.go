@@ -134,6 +134,8 @@ func (s *server) pubTelegram(ctx context.Context, uid string, sp pubSpec) (strin
 	f := map[string]string{"chat_id": t.UserID, "caption": caption}
 	if sp.Type == "image" {
 		method, field = "sendPhoto", "photo"
+	} else if sp.Type == "gif" {
+		method, field = "sendAnimation", "animation"
 	} else {
 		f["supports_streaming"] = "true"
 	}

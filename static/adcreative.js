@@ -18,7 +18,7 @@ export function mountAdCreative(root,getWinners,hooks){
   ui.product=inp("What are you advertising? e.g. handmade leather bags for men",300);
   ui.offer=inp("Offer or promo (optional), e.g. 20% off this week, free delivery",200);
   ui.audience=inp("Who is it for? e.g. women 25-40 in Dubai who want modest fashion",250);
-  ui.platform=sel([["meta","Meta feed + Reels"],["reels","Instagram Reels"],["tiktok","TikTok"],["stories","Stories"]]);
+  ui.platform=sel([["meta","Meta feed + Reels"],["reels","Instagram Reels"],["tiktok","TikTok"],["stories","Stories"],["whatsapp","WhatsApp Click-to-Chat"],["youtube","YouTube / YouTube Shorts"],["video","General paid video"]]);
   ui.objective=sel([["Sales (maximise ROAS)","Sales (ROAS)"],["Leads (lowest CPA)","Leads (CPA)"],["Traffic","Traffic"],["Awareness","Awareness"]]);
   ui.tone=sel([["Direct and confident","Direct and confident"],["Friendly and conversational","Friendly"],["Luxury and calm","Premium"],["Funny and playful","Playful"],["Urgent","Urgent"]]);
   ui.count=sel([["2","2 concepts"],["3","3 concepts"],["4","4 concepts"],["5","5 concepts"]]);ui.count.value="3";
