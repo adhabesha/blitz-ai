@@ -40,6 +40,14 @@ try{
     });
     const check=async name=>{
       await page.evaluate(()=>document.fonts.ready);
+      const logo=page.locator(".fx-brand:visible").first();
+      if(await logo.count()){
+        const img=logo.locator("img:visible");
+        assert.equal(await img.count(),1);
+        await img.evaluate(node=>node.decode());
+        const theme=await page.evaluate(()=>document.documentElement.dataset.theme);
+        assert.equal(await img.getAttribute("src"),"/static/ficx-logo-on-"+(theme==="dark"?"dark":"light")+".svg");
+      }
       if(process.env.PREVIEW)await page.waitForTimeout(220);
       const overflow=await page.evaluate(()=>[document.documentElement,...document.querySelectorAll(".ma-body,.adm-wrap,.auth-wrap,.studio")].filter(n=>n.scrollWidth>n.clientWidth+1).map(n=>[n.className,n.scrollWidth,n.clientWidth]));
       assert.deepEqual(overflow,[],name+" at "+width+"px "+JSON.stringify(overflow));

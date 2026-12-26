@@ -7,7 +7,7 @@ const {chromium} = createRequire(import.meta.url)("playwright-core");
 let disconnected = false;
 const server = createServer((req,res) => {
   if (disconnected) return req.socket.destroy();
-  const path = req.url === "/sw.js" ? "/static/sw.js" : req.url;
+  const path = req.url === "/sw.js" ? "/static/sw.js" : req.url.split("?")[0];
   if (path === "/crm") {
     res.setHeader("Content-Type","text/html");
     return res.end(readFileSync("templates/crm.html","utf8").split("<title>")[0]+"<title>ficx</title></head><body>Private</body>");
@@ -57,7 +57,7 @@ try {
   await context.setOffline(true);
   await page.reload({waitUntil:"domcontentloaded"});
   await page.getByText("You're offline").waitFor({timeout:4000});
-  const files = await page.evaluate(async () => (await (await caches.open("ficx-offline-v1")).keys()).map(r=>new URL(r.url).pathname));
+  const files = await page.evaluate(async () => (await (await caches.open("ficx-offline-v2")).keys()).map(r=>new URL(r.url).pathname));
   assert.deepEqual(files.sort(),["/static/ficx-symbol.svg","/static/fonts/inter.woff2","/static/offline.html"]);
   disconnected = false;
   await context.setOffline(false);

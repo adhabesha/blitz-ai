@@ -17,10 +17,14 @@ export function tool(name,title,action){
 }
 
 export function brand(){
-  const a=h("a","fx-brand","ficx");
+  const a=h("a","fx-brand");
   a.href="/crm";
-  const mark=h("img");mark.src="/static/ficx-symbol.svg";mark.alt="";
-  a.prepend(mark);
+  for(const theme of ["light","dark"]){
+    const mark=h("img");
+    mark.src="/static/ficx-logo-on-"+theme+".svg";
+    mark.alt="ficx";
+    a.append(mark);
+  }
   return a;
 }
 
