@@ -198,6 +198,9 @@ func openaiCall(ctx context.Context, p aiProv, prompt string) (string, error) {
 		"model":    p.model(),
 		"messages": []any{map[string]string{"role": "user", "content": prompt + "\n\nReply with valid JSON only, no commentary."}},
 	}
+	if p.ModelEnv == "CRM_AI_MODEL" {
+		req["max_tokens"] = 1024
+	}
 	if p.JSONMode {
 		req["response_format"] = map[string]string{"type": "json_object"}
 	}

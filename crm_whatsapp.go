@@ -56,8 +56,11 @@ func waChatError(cv map[string]any) string {
 }
 
 func waSend(ctx context.Context, tok, phoneID, to, text string) error {
-	b, _ := json.Marshal(map[string]any{
+	return waPost(ctx, tok, phoneID, map[string]any{
 		"messaging_product": "whatsapp", "to": reDigits.ReplaceAllString(to, ""), "type": "text", "text": map[string]any{"body": text}})
+}
+func waPost(ctx context.Context, tok, phoneID string, payload map[string]any) error {
+	b, _ := json.Marshal(payload)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://graph.facebook.com/v21.0/"+phoneID+"/messages", bytes.NewReader(b))
 	if err != nil {
 		return errors.New(waFailure(0))
@@ -191,8 +194,9 @@ func (s *server) waEvents(body []byte) {
 						} `json:"profile"`
 					} `json:"contacts"`
 					Messages []struct {
-						From, ID, Type string
-						Text           struct {
+						From, ID, Type, Timestamp string
+						Image, Document           struct{ ID, Caption string }
+						Text                      struct {
 							Body string `json:"body"`
 						} `json:"text"`
 						Audio struct {
@@ -233,13 +237,30 @@ func (s *server) waEvents(body []byte) {
 				}
 				name = firstNonEmptyStr(name, "+"+m.From)
 				text := strings.TrimSpace(m.Text.Body)
-				s.hookLog(ctx, campaignOwner(wid, sv(d.Data(), "cid")), "whatsapp event", "Message from "+name+" ("+m.Type+")")
-				voice := false
-				if m.Type == "audio" && m.Audio.ID != "" {
-					if t, err := s.waTranscribe(ctx, token, m.Audio.ID); err == nil && t != "" {
-						text, voice = t, true
+				text = firstNonEmptyStr(text, m.Image.Caption, m.Document.Caption)
+				stamp, err := strconv.ParseInt(m.Timestamp, 10, 64)
+				if err != nil {
+					continue
+				}
+				e := flowEvent{company: sv(d.Data(), "cid"), owner: sv(d.Data(), "ownerUid"), wid: wid, tok: tok, pageID: pid, wa: true, sender: m.From, name: name, text: text, mid: m.ID, at: time.Unix(stamp, 0)}
+				if !s.acceptWA(ctx, e) {
+					continue
+				}
+				s.hookLog(ctx, campaignOwner(wid, e.company), "whatsapp event", "Message from "+name+" ("+m.Type+")")
+				switch m.Type {
+				case "image":
+					e.media, text = m.Image.ID, m.Image.Caption
+				case "document":
+					e.media, text = m.Document.ID, m.Document.Caption
+				case "audio":
+					e.voice = true
+					if env("STT_URL") != "" {
+						text, err = s.waTranscribe(ctx, token, m.Audio.ID)
+						if err != nil || text == "" {
+							e.media = m.Audio.ID
+						}
 					} else {
-						s.hookLog(ctx, campaignOwner(wid, sv(d.Data(), "cid")), "whatsapp event", "Could not transcribe a voice note")
+						e.media = m.Audio.ID
 					}
 				}
 				if text == "" {
@@ -254,8 +275,11 @@ func (s *server) waEvents(body []byte) {
 						}
 					}
 				}
-				lid := s.crmInboundID(ctx, wid, f, "WhatsApp: "+ctext(text, 500))
-				s.crmFlow(ctx, flowEvent{company: sv(d.Data(), "cid"), wid: wid, tok: tok, pageID: pid, wa: true, sender: m.From, name: name, text: text, mid: m.ID, leadID: lid, voice: voice})
+				e.leadID = s.crmInboundID(ctx, wid, f, "WhatsApp: "+ctext(text, 500))
+				e.text, e.offers = text, sv(f, "offering_id")
+				if e.leadID != "" {
+					s.crmFlow(ctx, e)
+				}
 			}
 		}
 	}

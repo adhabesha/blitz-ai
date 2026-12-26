@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"cloud.google.com/go/firestore"
 	"google.golang.org/grpc/codes"
@@ -240,6 +241,8 @@ func publicReply(ctx context.Context, tok string, ig bool, commentID, text strin
 // ---------------------------------------------------------------- engine
 
 type flowEvent struct {
+	owner, media, offers                                                          string
+	at                                                                            time.Time
 	company, wid, tok, pageID, sender, name, text, commentID, postID, mid, leadID string
 	ig, wa, voice                                                                 bool
 }
@@ -345,7 +348,10 @@ func (s *server) crmFlow(ctx context.Context, e flowEvent) {
 	if e.commentID != "" {
 		cv["lastCid"] = e.commentID
 	}
-	cv["lastInAt"] = time.Now()
+	if e.at.IsZero() {
+		e.at = time.Now()
+	}
+	cv["lastInAt"] = e.at
 	label := e.text
 	if e.commentID != "" {
 		label = "(comment) " + e.text
@@ -353,8 +359,28 @@ func (s *server) crmFlow(ctx context.Context, e flowEvent) {
 	logMsg(cv, "in", label)
 	defer func() { ref.Set(ctx, cv) }()
 
-	paused := sv(cv, "status") == "human" && time.Since(timeOf(cv["humanAt"])) < 24*time.Hour
+	if e.wa && consentWord(e.text) == "stop" {
+		s.waContact(e).Set(ctx, map[string]any{"optOut": true, "optIn": false, "consentAt": e.at}, firestore.MergeAll)
+		return
+	}
+	paused := sv(cv, "status") == "human" && (e.wa || time.Since(timeOf(cv["humanAt"])) < 24*time.Hour)
 	if paused {
+		return
+	}
+	if e.wa && humanRequest.MatchString(e.text) {
+		pauseAgent(cv, "")
+		return
+	}
+	if e.wa && e.media != "" {
+		if on, info := s.aiSettings(ctx, e.wid, e.company); on {
+			s.aiAnswer(ctx, e, info, cv)
+		} else if e.voice {
+			if err := s.transcribeOnly(ctx, e, cv); err != nil {
+				pauseAgent(cv, err.Error())
+			}
+		} else {
+			pauseAgent(cv, "Attachment needs review.")
+		}
 		return
 	}
 	// answer to a question we asked
@@ -432,6 +458,17 @@ func (s *server) flowRun(ctx context.Context, e flowEvent, cv map[string]any, na
 	for i := from; i < len(steps); i++ {
 		st, _ := steps[i].(map[string]any)
 		txt := fillVars(sv(st, "text"), name)
+		if e.wa && timeOf(cv["lastOutAt"]).IsZero() {
+			intro := "I'm the company's AI assistant. "
+			if strings.IndexFunc(txt, func(r rune) bool { return unicode.Is(unicode.Arabic, r) }) >= 0 {
+				intro = "أنا مساعد الشركة بالذكاء الاصطناعي. "
+			}
+			txt = intro + txt
+		}
+		if err := s.reserveWA(ctx, e, 0, false); err != nil {
+			pauseAgent(cv, err.Error())
+			return
+		}
 		if err := sendDM(ctx, e.tok, e.pageID, e.ig, e.sender, commentID, txt, sv(st, "btnTitle"), sv(st, "btnUrl")); err != nil {
 			flowSendFailed(cv, err)
 			return
@@ -466,6 +503,10 @@ func (s *server) flowAnswer(ctx context.Context, e flowEvent, cv map[string]any,
 		}
 	}
 	if bad != "" {
+		if err := s.reserveWA(ctx, e, 0, false); err != nil {
+			pauseAgent(cv, err.Error())
+			return
+		}
 		if err := sendDM(ctx, e.tok, e.pageID, e.ig, e.sender, "", bad, "", ""); err != nil {
 			flowSendFailed(cv, err)
 			return
@@ -543,7 +584,7 @@ func (s *server) crmChats(w http.ResponseWriter, r *http.Request) {
 		}
 		x["id"] = d.Ref.ID
 		if sv(x, "channel") == "whatsapp" && sv(x, "lastError") != "" {
-			x["lastError"] = waChatError(x)
+			x["lastError"] = firstNonEmptyStr(sv(x, "agentAlert"), waChatError(x))
 		}
 		delete(x, "lastMid")
 		delete(x, "lastCid")
@@ -577,12 +618,27 @@ func (s *server) crmChatSend(w http.ResponseWriter, r *http.Request) {
 		c.deny(w, "reply to this conversation")
 		return
 	}
+	if sv(cv, "channel") == "whatsapp" && (text == "/block" || text == "/unblock") {
+		contact := s.waContact(flowEvent{wid: c.wid, company: sv(cv, "cid"), sender: sv(cv, "senderId")})
+		if _, err := contact.Set(c.ctx, map[string]any{"blocked": text == "/block"}, firestore.MergeAll); err != nil {
+			http.Error(w, "Could not change block list.", 500)
+			return
+		}
+		logMsg(cv, "system", ifs(text == "/block", "Contact blocked", "Contact unblocked"))
+		if _, err := ref.Update(c.ctx, []firestore.Update{{Path: "msgs", Value: cv["msgs"]}, {Path: "updatedAt", Value: time.Now()}}); err != nil {
+			http.Error(w, "Check chat status.", 500)
+			return
+		}
+		jsonOut(w, map[string]bool{"ok": true})
+		return
+	}
 	wid, tok, err := s.crmPageToken(c.ctx, sv(cv, "pageId"), sv(cv, "cid"))
 	if err != nil || wid != c.wid || tok == "" {
 		http.Error(w, "Could not reach the connected page. Reconnect it under Lead sources.", 502)
 		return
 	}
-	if err := sendDM(c.ctx, tok, sv(cv, "pageId"), sv(cv, "channel") == "instagram", sv(cv, "senderId"), "", clip(text, 900), "", ""); err != nil {
+	e := flowEvent{wid: c.wid, company: sv(cv, "cid"), pageID: sv(cv, "pageId"), sender: sv(cv, "senderId"), tok: tok, wa: strings.HasPrefix(tok, "wa:"), ig: sv(cv, "channel") == "instagram", at: timeOf(cv["lastInAt"])}
+	if err := s.manualChat(c.ctx, e, clip(text, 900)); err != nil {
 		if sv(cv, "channel") == "whatsapp" {
 			http.Error(w, err.Error(), http.StatusBadGateway)
 			return
@@ -616,6 +672,6 @@ func (s *server) crmChatResume(w http.ResponseWriter, r *http.Request) {
 		c.deny(w, "change this conversation")
 		return
 	}
-	ref.Update(c.ctx, []firestore.Update{{Path: "status", Value: "done"}})
+	ref.Update(c.ctx, []firestore.Update{{Path: "status", Value: "done"}, {Path: "agentAlert", Value: firestore.Delete}, {Path: "lastError", Value: firestore.Delete}})
 	jsonOut(w, map[string]bool{"ok": true})
 }

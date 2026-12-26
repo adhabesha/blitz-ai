@@ -19,6 +19,7 @@ try {
       if(path.endsWith("whatsapp")) return {verifyToken:"private-value"};
       if(method==="GET") return structuredClone(st);
       if(data.companyId!=="demo") throw Error("Missing company");
+      if(data.test) return {reply:"Turn "+(data.history.length/2+1),rating:"warm",score:45,handoff:data.test==="human"};
       if(data.draftURL) return {name:"Review me",url:data.draftURL,active:true};
       window.saved=structuredClone(data.setup);
       Object.assign(st,data.setup.company,{setup:window.saved});
@@ -73,6 +74,16 @@ try {
   await click("Save and close");
   await open();
   await page.getByText("Try it",{exact:true}).waitFor();
+  const question=page.getByPlaceholder("What services do you offer?");
+  await question.fill("Hello");
+  await click("Ask");
+  await page.getByText("Turn 1").waitFor();
+  await question.fill("human");
+  await click("Ask");
+  await page.getByText("Turn 2").waitFor();
+  assert(await page.getByRole("button",{name:"Ask",exact:true}).isDisabled());
+  await click("New chat");
+  assert.equal(await page.getByText("Turn 1").count(),0);
   assert.equal(await page.evaluate(()=>window.saved.whatsapp),"+123456");
   assert.deepEqual(errors,[]);
   console.log("Setup import, resume, draft review and export passed");

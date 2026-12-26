@@ -9,7 +9,7 @@ window.aiWizard = async function (api) {
   let st = {}, wa = {};
   try { st = await api("GET", "/api/crm/ai") } catch (x) { alert(x.message); box.remove(); return }
   try { wa = await api("GET", "/api/crm/whatsapp") } catch (x) {}
-  const fields = {name:"Name", type:"Type (product or service)", url:"Offering URL", description:"Description", audience:"Audience", areas:"Areas served", priceNotes:"Price notes", keywords:"Keywords"};
+  const fields = {name:"Name", type:"Type (product or service)", url:"Offering URL", description:"Description", audience:"Audience", areas:"Areas served", priceNotes:"Price notes", keywords:"Keywords", questions:"Questions for this offering"};
   const profile = {name:"Company name", website:"Main website", country:"Country", timezone:"Time zone", languages:"Languages (comma separated)", branches:"Branches (comma separated)", contacts:"Contacts", brandVoice:"Brand voice"};
   const rules = {questions:"Questions", scoring:"Scoring rules", followUp:"Follow-up plan", templates:"Message templates"};
   const starters = {
@@ -131,7 +131,7 @@ window.aiWizard = async function (api) {
     setup.offerings.forEach(o=>editor(o));
   }
   function rulesPage(p) {
-    p.append(el("p","These notes are saved for your team. They do not send messages or score leads automatically."));
+    p.append(el("p","Adjust points with fit=20 timeline=25 area=15 budget=15 decision=10 meeting=15. Hot starts at 70 and warm at 40. Follow-up notes and templates do not send automatically."));
     inputs(p,setup,rules,true);
   }
   async function persist(index) {
@@ -191,11 +191,27 @@ window.aiWizard = async function (api) {
       p.append(el("p", "Ask a question in English or Arabic. Nothing is sent to any customer."));
       const q = el("input", "", field); q.dir = "auto"; q.placeholder = "What services do you offer?";
       const b = el("button", "Ask"), out = el("p"); out.dir = "auto";
-      b.onclick = async () => { if (!q.value.trim()) return; out.textContent = "Thinking..."; try { const r = await post({ info, test: q.value }); out.textContent = r.reply + (r.handoff ? " (would hand over to your team)" : "") } catch (x) { out.textContent = x.message } };
-      p.append(q, b, out);
+      const history=[], transcript=el("div");
+      const reset=button("New chat",()=>{ history.length=0; transcript.replaceChildren(); out.textContent=""; b.disabled=false });
+      b.onclick = async () => {
+        const test=q.value.trim();
+        if (!test || b.disabled) return;
+        b.disabled=reset.disabled=true;
+        out.textContent="Thinking…";
+        try {
+          const r=await post({info,test,history});
+          history.push({d:"in",t:test},{d:"out",t:r.reply});
+          transcript.append(el("p",test),el("p",r.reply));
+          out.textContent=[r.intent,r.rating && r.rating+" · "+r.score+"/100",r.handoff && "Paused for the team"].filter(Boolean).join(" · ");
+          q.value=""; b.disabled=!!r.handoff;
+        } catch(x){ out.textContent=x.message; b.disabled=false }
+        finally { reset.disabled=false }
+      };
+      q.onkeydown=e=>{if(e.key==="Enter") b.click()};
+      p.append(transcript,q,b,reset,out);
     }],
     ["Turn it on", p => {
-      p.append(el("p", "The AI will answer every direct message on WhatsApp, Messenger and Instagram. If you reply yourself, it stays quiet for that person for 24 hours. Public comments are still handled by your automations."));
+      p.append(el("p", "The AI will answer every direct message on WhatsApp, Messenger and Instagram. WhatsApp pauses until you resume it after a handoff or manual reply. Other chats pause for 24 hours. Public comments are still handled by your automations."));
       const save = on => async () => { try { await post({ on, info }); st.on = on; draw() } catch (x) { alert(x.message) } };
       const a = el("button", "Turn on"), z = el("button", "Turn off", "margin-left:8px"); a.onclick = save(true); z.onclick = save(false);
       p.append(el("p", st.on ? "Status: ON" : "Status: OFF", "font-weight:bold"), a, z);

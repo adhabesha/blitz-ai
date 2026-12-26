@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"time"
 )
 
 func aiDocID(cid string) string {
@@ -57,6 +58,7 @@ func (s *server) crmAI(w http.ResponseWriter, r *http.Request) {
 		Setup               *companySetup
 		On, Generate        bool
 		Info, Test, Sites   string
+		History             []map[string]string
 	}
 	if !readBody(w, r, &in, 512<<10) {
 		return
@@ -88,12 +90,24 @@ func (s *server) crmAI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Test != "" {
-		reply, handoff, err := s.aiReply(c.ctx, in.Info, []any{map[string]any{"d": "in", "t": in.Test}})
-		if err != nil {
-			http.Error(w, "The AI did not answer. Ask your admin to check the AI key.", 502)
+		if consentWord(in.Test) == "stop" || humanRequest.MatchString(in.Test) {
+			jsonOut(w, agentResult{Reply: ifs(consentWord(in.Test) == "stop", "Opted out. No reply sent.", "Paused for a team member."), Handoff: true})
 			return
 		}
-		jsonOut(w, map[string]any{"reply": reply, "handoff": handoff})
+		cv := map[string]any{}
+		for _, m := range in.History {
+			if m["d"] == "out" {
+				cv["lastOutAt"] = time.Now()
+			}
+			logMsg(cv, m["d"], m["t"])
+		}
+		logMsg(cv, "in", in.Test)
+		result, err := s.agentReply(c.ctx, flowEvent{owner: c.uid, company: c.cid, text: in.Test}, in.Info, cv)
+		if err != nil {
+			http.Error(w, err.Error(), 502)
+			return
+		}
+		jsonOut(w, result)
 		return
 	}
 	if _, err := s.crmWS(c.wid).Collection("settings").Doc(aiDocID(c.cid)).Set(c.ctx, map[string]any{"on": in.On, "info": in.Info}); err != nil {

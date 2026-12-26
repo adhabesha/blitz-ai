@@ -554,6 +554,20 @@ func (s *server) crmSave(w http.ResponseWriter, r *http.Request) {
 		data["createdAt"], data["updatedAt"], data["createdBy"] = now, now, c.uid
 		c.tag(data)
 		ref := c.s.crmWS(c.wid).Collection(e).NewDoc()
+		if e == "leads" {
+			id, duplicate, err := c.s.crmAddLead(c.ctx, c.wid, data, c.uid, "")
+			if err != nil {
+				http.Error(w, "Could not save lead.", 500)
+				return
+			}
+			if duplicate {
+				http.Error(w, "A lead with this phone or email already exists in this company.", 409)
+				return
+			}
+			data["id"] = id
+			jsonOut(w, data)
+			return
+		}
 		if _, err := ref.Set(c.ctx, data); err != nil {
 			http.Error(w, "db error", 500)
 			return
@@ -927,7 +941,34 @@ func (s *server) crmAddLead(ctx context.Context, wid string, f map[string]any, b
 		f["tags"] = []string{}
 	}
 	ref := col.NewDoc()
-	if _, err := ref.Set(ctx, f); err != nil {
+	// Recheck the phone in the write transaction for simultaneous submissions.
+	if key := sv(f, "phoneKey"); key != "" {
+		var existing string
+		err := s.db.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
+			existing = ""
+			it := tx.Documents(col.Where("phoneKey", "==", key))
+			defer it.Stop()
+			for {
+				doc, err := it.Next()
+				if err == iterator.Done {
+					return tx.Create(ref, f)
+				}
+				if err != nil {
+					return err
+				}
+				if sv(doc.Data(), "cid") == sv(f, "cid") {
+					existing = doc.Ref.ID
+					return nil
+				}
+			}
+		})
+		if err != nil {
+			return "", false, err
+		}
+		if existing != "" {
+			return existing, true, nil
+		}
+	} else if _, err := ref.Set(ctx, f); err != nil {
 		return "", false, err
 	}
 	txt := firstNonEmptyStr(note, "Lead added")

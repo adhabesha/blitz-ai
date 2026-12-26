@@ -32,6 +32,7 @@ type companySetup struct {
 }
 
 type offering struct {
+	Questions   string `json:"questions,omitempty"`
 	ID          string `json:"id"`
 	Name        string `json:"name"`
 	Type        string `json:"type"`

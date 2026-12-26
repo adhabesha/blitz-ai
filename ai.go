@@ -63,11 +63,11 @@ func (s *server) geminiParts(ctx context.Context, parts []any) (string, error) {
 
 // geminiCall is one direct request to Gemini.
 func (s *server) geminiCall(ctx context.Context, parts []any) (string, error) {
-	body, _ := json.Marshal(map[string]any{
-		"contents":         []any{map[string]any{"parts": parts}},
-		"generationConfig": map[string]any{"responseMimeType": "application/json"},
-	})
-	url := "https://generativelanguage.googleapis.com/v1beta/models/" + geminiModel() + ":generateContent"
+	return s.geminiRequest(ctx, parts, geminiModel(), map[string]any{"responseMimeType": "application/json"})
+}
+func (s *server) geminiRequest(ctx context.Context, parts []any, model string, config map[string]any) (string, error) {
+	body, _ := json.Marshal(map[string]any{"contents": []any{map[string]any{"parts": parts}}, "generationConfig": config})
+	url := "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent"
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("x-goog-api-key", env("GEMINI_API_KEY"))

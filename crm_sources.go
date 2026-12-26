@@ -131,6 +131,23 @@ func (s *server) crmInboundID(ctx context.Context, wid string, f map[string]any,
 
 // ---------------------------------------------------------------- website form + webhook
 
+// New company links are bound to the selected company. Keep legacy links
+// working until the workspace owner rotates the original secret.
+func companyHook(secret, cid string) string {
+	if cid == "" || secret == "" {
+		return secret
+	}
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte("lead:" + cid))
+	return hex.EncodeToString(mac.Sum(nil)[:16])
+}
+func validHook(secret, cid, key string) bool {
+	if secret == "" || (cid != "" && !reCID.MatchString(cid)) {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(companyHook(secret, cid)), []byte(key)) == 1 || subtle.ConstantTimeCompare([]byte(secret), []byte(key)) == 1
+}
+
 func (s *server) crmHook(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
@@ -156,7 +173,7 @@ func (s *server) crmHook(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		secret, err = readToken(wd.Data(), "hookSecret")
 	}
-	if err != nil || secret == "" || subtle.ConstantTimeCompare([]byte(secret), []byte(parts[1])) != 1 {
+	if err != nil || !validHook(secret, r.URL.Query().Get("c"), parts[1]) {
 		http.Error(w, "not found", 404)
 		return
 	}
@@ -235,7 +252,7 @@ func (s *server) crmPublicForm(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		secret, err = readToken(wd.Data(), "hookSecret")
 	}
-	if err != nil || secret == "" || subtle.ConstantTimeCompare([]byte(secret), []byte(parts[1])) != 1 {
+	if err != nil || !validHook(secret, r.URL.Query().Get("c"), parts[1]) {
 		http.NotFound(w, r)
 		return
 	}
@@ -281,6 +298,7 @@ func (s *server) crmIntegrations(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Cannot read webhook", 500)
 		return
 	}
+	secret = companyHook(secret, c.cid)
 	hook := base + "/api/crm/hook/" + c.wid + "/" + secret
 	if c.cid != "" {
 		hook += "?c=" + c.cid
@@ -672,7 +690,7 @@ func (s *server) crmMetaEvents(body []byte) {
 				f := map[string]any{"name": clip(firstNonEmptyStr(v.From.Name, v.From.Username, "Commenter"), 120), "cid": company, "source": kind, "sourceRef": kind + ":" + v.From.ID}
 				ctxt := firstNonEmptyStr(v.Message, v.Text)
 				lid := s.crmInboundID(ctx, wid, f, "Comment: "+ctext(ctxt, 500))
-				s.crmFlow(ctx, flowEvent{company: company, wid: wid, tok: tok, pageID: en.ID, ig: ig, sender: v.From.ID, name: firstNonEmptyStr(v.From.Name, v.From.Username), text: ctxt,
+				s.crmFlow(ctx, flowEvent{owner: sv(page.Data(), "ownerUid"), company: company, wid: wid, tok: tok, pageID: en.ID, ig: ig, sender: v.From.ID, name: firstNonEmptyStr(v.From.Name, v.From.Username), text: ctxt,
 					commentID: firstNonEmptyStr(v.CommentID, ifs(ig, v.ID, "")), postID: firstNonEmptyStr(v.PostID, v.Media.ID), leadID: lid})
 			}
 		}
@@ -691,7 +709,7 @@ func (s *server) crmMetaEvents(body []byte) {
 			}
 			f := map[string]any{"name": clip(name, 120), "cid": company, "source": kind, "sourceRef": kind + ":" + m.Sender.ID}
 			lid := s.crmInboundID(ctx, wid, f, "Message: "+ctext(m.Message.Text, 500))
-			s.crmFlow(ctx, flowEvent{company: company, wid: wid, tok: tok, pageID: en.ID, ig: ig, sender: m.Sender.ID, name: name, text: m.Message.Text, mid: m.Message.Mid, leadID: lid})
+			s.crmFlow(ctx, flowEvent{owner: sv(page.Data(), "ownerUid"), company: company, wid: wid, tok: tok, pageID: en.ID, ig: ig, sender: m.Sender.ID, name: name, text: m.Message.Text, mid: m.Message.Mid, leadID: lid})
 		}
 	}
 }
