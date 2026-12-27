@@ -151,15 +151,25 @@ window.aiWizard = async function (api) {
   }
   const copy = (label, value) => { const w = el("div"); w.append(el("b", label)); const i = el("input", "", field); i.readOnly = true; i.value = value || "(ask your admin)"; const b = el("button", "Copy"); b.onclick = () => { navigator.clipboard.writeText(i.value); b.textContent = "Copied" }; w.append(i, b); return w };
 
+  const guide=(id,label)=>{
+    const b=el("button",label);
+    b.onclick=async()=>{
+      try{await persist(step)}catch(e){alert(e.message);return}
+      const {connectionWizard}=await import("./connections.js");
+      connectionWizard(id,{api,refresh:async()=>{wa=await api("GET","/api/crm/whatsapp");draw()}});
+    };
+    return b;
+  };
   const steps = [
     ["Company",companyPage],
     ["Products and services",offeringsPage],
     ["Connect Facebook and Instagram", p => {
-      p.append(link("Connected accounts","/dashboard?tab=socialc"));
+      p.append(guide("facebook","Facebook setup"),guide("instagram","Instagram setup"),link("Connected accounts","/dashboard?tab=socialc"));
       p.append(el("p", "Skip this if your Pages already show under Lead sources. Otherwise open the menu, choose Lead sources, and follow the Facebook connection there."));
       p.append(el("p", "Until Meta approves the app, only people added as testers can be answered."));
     }],
     ["Connect WhatsApp", p => {
+      p.append(guide("whatsapp","WhatsApp setup wizard"));
       if (companyMode) {
         setup.whatsapp ??= wa.numbers?.[0]?.display || "";
         inputs(p,setup,{whatsapp:"WhatsApp number (for reference)"});
@@ -167,7 +177,7 @@ window.aiWizard = async function (api) {
       }
       p.append(el("p", "1. Open your Meta app and add the WhatsApp product."), link("Meta apps", "https://developers.facebook.com/apps/"));
       p.append(el("p", "2. In WhatsApp > Configuration, paste these two values, save, then subscribe to \"messages\"."), copy("Callback URL", wa.webhookUrl), copy("Verify token", wa.verifyToken));
-      p.append(el("p", "3. Create a System User token that does not expire. The temporary test token stops working after about a day."), link("Business settings", "https://business.facebook.com/settings/system-users"));
+      p.append(el("p", "3. Create a system user token and plan its renewal. The temporary test token stops working after about a day."), link("Business settings", "https://business.facebook.com/settings/system-users"));
       p.append(el("p", "4. In Lead sources > WhatsApp, enter the Phone number ID and that token. A Meta test number only talks to numbers you have verified; use your own number for real customers."), link("Meta's WhatsApp guide", "https://developers.facebook.com/docs/whatsapp/cloud-api/get-started"));
     }],
     ["Tell the AI about your business", p => {

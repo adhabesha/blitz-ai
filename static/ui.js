@@ -45,6 +45,7 @@ share:'<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="1
  zap:'<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>'
 };
 export function icon(n,size=18){const s=document.createElementNS("http://www.w3.org/2000/svg","svg");for(const[k,v]of Object.entries({viewBox:"0 0 24 24",width:size,height:size,fill:"none",stroke:"currentColor","stroke-width":2,"stroke-linecap":"round","stroke-linejoin":"round"}))s.setAttribute(k,v);s.innerHTML=ICONS[n]||"";return s}
+export const connectionUser=()=>authRef?.currentUser?.uid||"";
 let authRef;export const setAuth=a=>{authRef=a};
 export function offeringIDs(company=localStorage.getItem("ficx.co")){
   try{return company ? sessionStorage.getItem("ficx.offerings."+company)||"" : ""}catch{return ""}

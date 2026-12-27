@@ -1,3 +1,4 @@
+import {connectionWizard} from "/static/connections.js";
 import {pageBuilder} from "./page-editor.js";
 import {addPageStats} from "./page-stats.js";
 import {api,copy,offeringIDs} from "/static/ui.js";
@@ -46,10 +47,7 @@ const isConn = id => { const a = acct(id); return !!(a && a.connected); };
 async function connect(a) {
   try {
     if(!await flush())return;
-    const res = a.id === "google" ? await api("POST", "/api/google/start") : await api("POST", "/api/social/start", { provider: a.id });
-    sessionStorage.setItem("ficx.campaignReturn","1");
-    if(window.parent!==window)sessionStorage.setItem("bz-crm","1");
-    window.top.location.href = res.url;
+    connectionWizard(a.id,{api,returnKey:"ficx.campaignReturn"});
   } catch (e) { err = e.message; render(); }
 }
 function channels() {

@@ -259,6 +259,12 @@ func provNeeds(p *provCfg) []map[string]any {
 	if env(p.SecretEnv) == "" {
 		out = append(out, map[string]any{"key": p.SecretEnv, "label": sl, "secret": true})
 	}
+	if p.ID == "facebook" && fbConfigID() == "" {
+		out = append(out, map[string]any{"key": "FACEBOOK_CONFIG_ID", "label": "Facebook login configuration ID", "secret": false})
+	}
+	if p.ID == "instagram" && env("INSTAGRAM_CONFIG_ID") == "" {
+		out = append(out, map[string]any{"key": "INSTAGRAM_CONFIG_ID", "label": "Instagram login configuration ID", "secret": false})
+	}
 	if env("BASE_URL") == "" {
 		out = append(out, map[string]any{"key": "BASE_URL", "label": "Public app URL", "secret": false})
 	}

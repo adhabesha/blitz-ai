@@ -1,3 +1,4 @@
+import {connectionWizard} from "/static/connections.js";
 import {offeringIDs} from "/static/ui.js";
 import * as L from "./logic.js";
 import { openSetup, mountPanels, loadGuides, guideFor } from "./setup.js";
@@ -98,12 +99,8 @@ function reqRow(item) {
   add(row, left, right); return row;
 }
 function btn(label, cls, fn) { const b = $("button", "ra-b " + (cls || ""), label); b.onclick = fn; return b; }
-async function connect(r) {
-  try {
-    try { sessionStorage.setItem("runads_return", "1"); } catch (e) {}
-    const res = r.provider === "google" ? await api("POST", "/api/google/start") : await api("POST", "/api/social/start", { provider: r.provider });
-    location.href = res.url;
-  } catch (e) { err = e.message; render(); }
+function connect(r) {
+  connectionWizard(r.provider,{api,returnKey:"runads_return"});
 }
 function readinessCard() {
   const rd = L.readiness(plan, state, checks, "A");

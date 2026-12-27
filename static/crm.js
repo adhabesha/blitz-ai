@@ -1,3 +1,4 @@
+import {connectionWizard} from "/static/connections.js";
 import {brand,button,popup,desktopNav,themeControl,tool,workspaceControl} from "./navigation.js";
 import {overview} from "./overview.js";
 import{initializeApp}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
@@ -287,6 +288,10 @@ const VIEWS={
     m.appendChild(h("p","bz-mut","Uses the Facebook account you connected under Connected social in ficx. Lead forms are pulled with Sync. Messages and comments arrive live once the webhook below is added in your Meta app, and drive the Automations and Chats screens. For the public (not just app admins and testers) Meta needs app review for leads_retrieval, pages_messaging, pages_manage_engagement and instagram_manage_messages. Set CRM chat automation permissions to 1 in Admin and reconnect Facebook to request them."));
     if(A(I.metaPages).length)m.appendChild(h("div","crm-wrap")).appendChild((()=>{const t=h("table","crm-t");t.innerHTML="<thead><tr><th>Connected page</th><th>Type</th><th>Last sync</th></tr></thead>";const b=h("tbody");for(const p of I.metaPages){const tr=h("tr");for(const x of[p.name,label(p.kind),p.lastSync?ago(p.lastSync):"never"])tr.appendChild(h("td",null,x));b.appendChild(tr)}t.appendChild(b);return t})());
     if(can("integrations","e")){const r=h("div","crm-row"),c=h("button","bz-btn","Connect my Pages"),s=h("button","bz-btn ghost","Sync lead forms now");
+      for(const id of ["facebook","instagram"]){
+        const guide=h("button","bz-btn ghost",id==="facebook"?"Facebook setup":"Instagram setup");
+        guide.onclick=()=>connectionWizard(id);r.append(guide);
+      }
       c.onclick=async()=>{c.disabled=true;try{const x=await api("POST","/api/crm/meta/connect",{});msg(m,"Connected "+x.pages+" Page(s)."+(A(x.warnings).length?" Notes: "+x.warnings.join(" | "):""));setTimeout(()=>show("sources"),1500)}catch(e){msg(m,e.message,1);c.disabled=false}};
       s.onclick=async()=>{s.disabled=true;msg(m,"Reading your lead forms…");try{const x=await api("POST","/api/crm/meta/sync",{});msg(m,"Added "+x.added+" new leads (checked "+x.checked+")."+(A(x.warnings).length?" Notes: "+x.warnings.join(" | "):""));S.data.leads=null}catch(e){msg(m,e.message,1)}s.disabled=false};add(r,c,s);m.appendChild(r)}
     const wh=I.metaWebhook;add(m,codeBox("Meta webhook callback URL",wh.url),codeBox("Verify token",wh.verifyToken));

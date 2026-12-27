@@ -232,7 +232,7 @@ func (s *server) googleStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	_, derr := s.db.Collection("users").Doc(uid).Collection("private").Doc("google").Get(r.Context())
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]bool{"configured": s.googleConfigured(), "connected": derr == nil})
+	json.NewEncoder(w).Encode(map[string]any{"configured": s.googleConfigured(), "connected": derr == nil, "redirect": s.redirectURI()})
 }
 
 func (s *server) googleDisconnect(w http.ResponseWriter, r *http.Request) {

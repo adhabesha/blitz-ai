@@ -1,3 +1,4 @@
+import {connectionWizard} from "/static/connections.js";
 import {tabs,button,popup,workspaceControl} from "./navigation.js";
 import {switchMode,offeringControl} from "./workspace.js";
 import{initializeApp}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
@@ -118,7 +119,7 @@ async function autoAnalyze(){
     hist.unshift(r);drawHistory();try{for(const x of["g:yt","g:sc","g:ga"])reconcile(auth.currentUser.uid,x,r)}catch(x){}if(lvc)lvc.draw();S[2][1]="done";S[3]=["Ready \u2013 your report is below","done"];draw();show(r,true);
   }catch(e){const i=S.findIndex(s=>s[1]==="active");if(i>=0){S[i][1]="fail";S[i][0]=e.message}draw()}
 }
-$("g-btn").onclick=async()=>{try{const r=await api("POST","/api/google/start");try{sessionStorage.setItem("bz-crm","1")}catch(x){}(window.top||window).location.href=r.url}catch(e){$("msg").textContent=e.message}};
+$("g-btn").onclick=()=>connectionWizard("google",{refresh:loadSocial});
 $("g-run").onclick=autoAnalyze;
 $("g-off").onclick=async()=>{if(!confirm("Disconnect Google?"))return;await api("POST","/api/google/disconnect");gA=null;$("g-steps").hidden=true;loadGoogle(true)};
 
@@ -266,9 +267,9 @@ $("hist-toggle").onclick=()=>{showAll=!showAll;drawHistory()};
 const PROV=[["instagram","Instagram","Business or Creator account"],["facebook","Facebook","A Facebook Page you manage"],["tiktok","TikTok","Your own TikTok account"],["x","X (Twitter)","Reading data needs an X API plan with read access (paid)"],["linkedin","LinkedIn","Connects your profile now; page analytics unlock once LinkedIn approves your app"],["pinterest","Pinterest","Business account; Pinterest API access"],["threads","Threads","Your Threads profile (same Instagram login), posts and insights"],["reddit","Reddit","Your Reddit profile and posts"],["bluesky","Bluesky","Handle plus an app password, no developer app needed"],["telegram","Telegram","Your channel or group, using your own bot token"]];
 function keyBoxes(c,id,s,st,name){
   const wrap=h("div","bz-note");wrap.style.cssText="display:grid;gap:8px;margin-top:8px";
-  wrap.appendChild(h("b",null,"Add your "+name+" developer keys to enable this"));
+  wrap.appendChild(h("b",null,"Administrator setup for "+name+" is required"));
   const red=h("div","bz-mut","Redirect URL to register on "+name+": "+(s.redirect||""));red.style.fontSize="12px";wrap.appendChild(red);
-  if(!st.admin){wrap.appendChild(h("p","bz-mut","Only the administrator can add keys. Ask them to open Admin > "+name+"."));c.appendChild(wrap);return}
+  if(!st.admin){wrap.appendChild(h("p","bz-mut","Ask the ficx administrator to finish app setup for "+name+"."));c.appendChild(wrap);return}
   const ins={};for(const n of A0(s.needs)){const l=h("label",null,n.label);l.style.cssText="display:grid;gap:4px;font-size:12px";const i=h("input");i.type=n.secret?"password":"text";i.autocomplete="off";i.placeholder="Paste "+n.label.toLowerCase();l.appendChild(i);wrap.appendChild(l);ins[n.key]=i}
   const sv=h("button","bz-btn","Save keys"),m=h("div","bz-mut");sv.onclick=async()=>{sv.disabled=true;try{let n=0;for(const[k,i]of Object.entries(ins)){if(!i.value.trim())continue;await api("POST","/api/admin/config",{key:k,value:i.value.trim()});n++}if(!n){m.textContent="Paste the keys first.";sv.disabled=false;return}loadSocial()}catch(e){m.textContent=e.message;sv.disabled=false}};
   add(wrap,sv,m);c.appendChild(wrap)}
@@ -280,10 +281,12 @@ async function loadSocial(){
   for(const[id,name,sub]of PROV){
     const s=(st.providers||{})[id]||{},c=h("div","bz-card s4");
     add(c,h("h3",null,name),h("p","bz-mut",sub));
+    const guide=h("button","bz-btn ghost","Set up "+name);
+    guide.onclick=()=>connectionWizard(id,{refresh:loadSocial});c.appendChild(guide);
     if(!s.configured)keyBoxes(c,id,s,st,name);
     else if(!s.connected&&A0(s.keyForm).length){const wrap=h("div");wrap.style.cssText="display:grid;gap:8px;margin-top:8px";const ins={};for(const f of s.keyForm){const l=h("label",null,f.label);l.style.cssText="display:grid;gap:4px;font-size:12px";const i=h("input");i.type=f.secret?"password":"text";i.autocomplete="off";l.appendChild(i);wrap.appendChild(l);ins[f.k]=i}
       const b=h("button","bz-btn","Connect "+name),m=h("div","bz-mut");b.onclick=async()=>{b.disabled=true;m.textContent="";try{await api("POST","/api/social/connectkey",{provider:id,a:ins.a.value,b:ins.b.value});loadSocial()}catch(e){m.textContent=e.message;b.disabled=false}};add(wrap,b,m);c.appendChild(wrap)}
-    else if(!s.connected){const b=h("button","bz-btn","Connect & Analyze");b.onclick=()=>connectSocial(id);c.appendChild(b)}
+    else if(!s.connected){guide.textContent="Connect "+name;guide.className="bz-btn"}
     else{const b=h("button","bz-btn","Analyze now"),d=h("button","bz-btn ghost","Disconnect");d.style.marginLeft="8px";b.onclick=()=>analyzeSocial(id,name);
       d.onclick=async()=>{if(!confirm("Disconnect "+name+"?"))return;await api("POST","/api/social/disconnect",{provider:id});loadSocial()};add(c,b,d)}
     box.appendChild(c);
@@ -291,13 +294,18 @@ async function loadSocial(){
   {const c=h("div","bz-card s4");add(c,h("h3",null,"YouTube"),h("p","bz-mut","Analyze any channel by link or @handle. To analyze your own channel with private stats, use the Google card below."));
     const b=h("button","bz-btn","Open YouTube analysis");b.onclick=()=>setKind("youtube");c.appendChild(b);box.appendChild(c)}
   if(!gCard){const gf=$("f-google");gCard=h("div","bz-card s4");gCard.style.gridColumn="1/-1";add(gCard,h("h3",null,"Google (YouTube channel, Search Console, Analytics)"),h("p","bz-mut","Connect once to analyze your own YouTube channel, Search Console sites and Google Analytics properties."));const body=h("div","form");while(gf.firstChild)body.appendChild(gf.firstChild);gCard.appendChild(body)}
+  if(!gCard.querySelector("[data-connect-google]")){
+    const b=h("button","bz-btn ghost","Google setup wizard");b.dataset.connectGoogle="1";b.onclick=()=>connectionWizard("google",{refresh:loadSocial});gCard.append(b);
+  }
   box.appendChild(gCard);
+  const wa=h("div","bz-card s4"),wb=h("button","bz-btn","Set up WhatsApp");
+  wb.onclick=()=>connectionWizard("whatsapp");
+  add(wa,h("h3",null,"WhatsApp Business"),h("p","bz-mut","Link a test or business number to Inbox."),wb);box.append(wa);
   liveIds=new Set(PROV.filter(p=>((st.providers||{})[p[0]]||{}).connected).map(p=>p[0]));
   const gOn=await loadGoogle(false).catch(()=>null);
   if(!lvc)lvc=liveCards($("sc-live"),{uid:auth.currentUser.uid,api,getHist:()=>hist,addHist:r=>{hist.unshift(r);drawHistory()},connected:liveIds,name:id=>(PROV.find(p=>p[0]===id)||[id,id])[1],open:r=>show(r,true),say:m=>{$("msg").textContent=m},googleInfo:()=>gA,googleRun:()=>api("POST","/api/evaluate",{kind:"google",site:$("g-site").value,property:$("g-prop").value,channel:$("g-chan").checked,useAI:false})});
   lvc.o.connected=liveIds;lvc.o.google=!!gOn;lvc.draw();
 }
-async function connectSocial(id){try{const r=await api("POST","/api/social/start",{provider:id});try{sessionStorage.setItem("bz-crm","1")}catch(x){}(window.top||window).location.href=r.url}catch(e){$("msg").textContent=e.message}}
 async function analyzeSocial(id,name){
   const ol=$("sc-steps");ol.hidden=false;
   const S=[["Connected to "+name,"done"],["Reading your profile and recent posts","active"],["Calculating KPIs, charts and fixes","wait"],["Ready","wait"]];
@@ -353,14 +361,14 @@ onAuthStateChanged(auth,async u=>{
   drawHistory();
   if(kind==="runadsgen")return;
   const g=new URLSearchParams(location.search).get("google");
-  if(g==="ok"){setKind("google");history.replaceState(null,"","/dashboard");autoAnalyze()}
-  else if(g){setKind("google");$("msg").textContent="Google connection failed. Try Connect & Analyze again."}
+  if(g==="ok"){setKind("google");history.replaceState(null,"","/dashboard");autoAnalyze();connectionWizard("google",{returned:true})}
+  else if(g){setKind("google");$("msg").textContent="Google sign-in was not completed.";connectionWizard("google",{failure:true,refresh:loadSocial})}
   const qp=new URLSearchParams(location.search),tabp=qp.get("tab");
   if(tabp&&!qp.get("google")&&!qp.get("social")){setKind(tabp);history.replaceState(null,"","/dashboard")}
   try{const me=await api("GET","/api/me");if(me.admin)$("admin-link").hidden=false}catch(e){}
   const sc=qp.get("social"),sp=qp.get("p");
-  if(sc==="ok"&&sp){setKind("socialc");history.replaceState(null,"","/dashboard");const pv=PROV.find(x=>x[0]===sp);analyzeSocial(sp,pv?pv[1]:sp)}
-  else if(sc){setKind("socialc");history.replaceState(null,"","/dashboard");{const why=qp.get("why");$("msg").textContent="Connection failed"+(why?": "+why:".")+" (setup help: SETUP-SOCIAL.md)"}}
+  if(sc==="ok"&&sp){setKind("socialc");history.replaceState(null,"","/dashboard");const pv=PROV.find(x=>x[0]===sp);analyzeSocial(sp,pv?pv[1]:sp);connectionWizard(sp,{returned:true})}
+  else if(sc){setKind("socialc");history.replaceState(null,"","/dashboard");{const why=qp.get("why");$("msg").textContent="Connection failed"+(why?": "+why:".");connectionWizard(sp,{failure:true,refresh:loadSocial})}}
 });
 $("out").onclick=()=>{clearPicked();signOut(auth)};
 

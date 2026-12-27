@@ -97,6 +97,7 @@ try{
       await page.locator("#nav .tx").filter({hasText:"Leads"}).click();
       await page.locator('[data-k="prospects"]').click();
       const source=page.getByLabel("Data source");
+      await source.waitFor();
       assert.deepEqual(await source.locator("option").evaluateAll(list=>list.map(o=>o.value)),["auto","ai","site","web","hunter","apollo"]);
       await source.selectOption("site");
       await page.getByPlaceholder("example.com",{exact:true}).first().waitFor();

@@ -86,7 +86,7 @@ var adminItems = []cfgItem{
 	{"INSTAGRAM_USER_ID", "Instagram account ID (only if sign-in cannot find it)", "Instagram", "Meta Business settings > Accounts > Instagram accounts > click your account > ID.", "", false},
 	{"FACEBOOK_APP_ID", "Facebook app ID", "Facebook", "Meta app > Settings > Basic.", "facebook", false},
 	{"FACEBOOK_APP_SECRET", "Facebook app secret", "Facebook", "Meta app > Settings > Basic.", "", true},
-	{"FACEBOOK_CONFIG_ID", "Facebook login configuration ID (optional)", "Facebook", "Meta app > Facebook Login for Business > Configurations. Leave empty to use classic permissions.", "", false},
+	{"FACEBOOK_CONFIG_ID", "Facebook login configuration ID", "Facebook", "Meta app > Facebook Login for Business > Configurations. Required unless the Instagram configuration also grants Facebook Page access.", "", false},
 	{"FACEBOOK_PAGE", "Facebook Page username to post to", "Facebook", "For example sikettc. Leave empty to use the first Page you manage.", "", false},
 	{"X_CLIENT_ID", "X client ID", "X (Twitter)", "developer.x.com > your project > app > Keys and tokens > OAuth 2.0 Client ID. Reading data needs a paid X API plan.", "", false},
 	{"X_CLIENT_SECRET", "X client secret", "X (Twitter)", "Same page: OAuth 2.0 Client Secret. Set the callback URL shown above.", "", true},

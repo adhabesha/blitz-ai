@@ -1,3 +1,4 @@
+import {connectionWizard} from "/static/connections.js";
 // Beginner setup guides for connecting accounts (Google, Meta, WhatsApp, LinkedIn, TikTok).
 // Shown as a guide button on the Connected Google and Connected social tabs, and inside Run Ads.
 const $ = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
@@ -24,7 +25,7 @@ export async function loadGuides() {
         {t:"Prepare conversion tracking", do:["In Google Ads create one primary conversion for a demo, lead or qualified WhatsApp response.","Install the tag through Google Tag Manager.","Submit a test conversion and confirm Tag Manager Preview fires."],links:[{l:"Google Ads",u:"https://ads.google.com"},{l:"Google Tag Manager",u:"https://tagmanager.google.com"}],why:"A video campaign should optimize for a real enquiry, not likes.",see:"The conversion has recent test activity.",stuck:"Do not launch if the test does not reach Google Ads."},
         {t:"Create the campaign paused", do:["In Google Ads choose Create campaign, then Expert mode.","Choose Video, the demand-gen or a single-video in-stream objective that matches the result, and New campaign.","Set the country, language, bidding and budget.","Use separate ad groups for 9:16 Shorts and 16:9 in-stream formats.","Paste the HTTPS destination and add an approved ad name."],links:[{l:"Create a YouTube ad",u:"https://ads.google.com"}],why:"A separate campaign and budget per format keeps data clean.",see:"The campaign is created as paused or draft, not running.",stuck:"If guided mode appears, choose Skip guided setup or Expert mode."},
         {t:"Review creative and compliance", do:["Upload each video, verify the thumbnail and end card.","Check audio, captions, first 5-second hook and a clear CTA.","Remove sensitive, misleading or unsupported claims.","Preview on mobile and desktop."],links:[{l:"YouTube advertiser policies",u:"https://support.google.com/youtube/answer/6162278"}],why:"YouTube rejects some claims and short hooks lose attention.",see:"Creative preview, destination and CTA are correct.",stuck:"Fix policy warnings before setting the campaign live."},
-        {t:"Review and launch", do:["Confirm the monthly cap and daily budget.","Ask a second approver to review audience, bid, videos and destination.","Use the platform control to activate only after approval.","Record the campaign ID and spend in Blitz tracking."],links:[],why:"No ad spend is taken by the setup wizard automatically.",see:"The campaign status changes from paused to active only after your approval.",stuck:"Keep it paused if tracking or the destination is not proven."}
+        {t:"Review and launch", do:["Confirm the monthly cap and daily budget.","Ask a second approver to review audience, bid, videos and destination.","Use the platform control to activate only after approval.","Record the campaign ID and spend in ficx tracking."],links:[],why:"No ad spend is taken by the setup wizard automatically.",see:"The campaign status changes from paused to active only after your approval.",stuck:"Keep it paused if tracking or the destination is not proven."}
       ],
       ready:["google"], connect:{type:"google"}
     });
@@ -49,9 +50,8 @@ export async function getApi() {
 async function connect(c, msgEl) {
   try {
     const api = await getApi();
-    const res = c.type === "google" ? await api("POST", "/api/google/start") : await api("POST", "/api/social/start", { provider: c.provider });
-    location.href = res.url;
-  } catch (e) { msgEl.textContent = "Could not start the connection: " + e.message + " (the Blitz owner may need to finish SETUP-SOCIAL.md)."; }
+    connectionWizard(c.type==="google"?"google":c.provider,{api});
+  } catch (e) { msgEl.textContent=e.message; }
 }
 const btn = (label, cls, fn) => { const b = $("button", "ra-b " + (cls || ""), label); b.onclick = fn; return b; };
 const link = l => { const a = $("a", "ra-b", l.l + " ↗"); a.href = l.u; a.target = "_blank"; a.rel = "noopener"; return a; };
@@ -60,7 +60,13 @@ function ensure() {
   if (ov) return;
   ov = $("div", "su-ov"); ov.id = "su-ov"; ov.hidden = true; document.body.appendChild(ov);
 }
+const channels={"google-account":"google","facebook-page":"facebook",instagram:"instagram","whatsapp-business":"whatsapp",linkedin:"linkedin",tiktok:"tiktok",youtube:"google"};
 export async function openSetup(id) {
+  const channel=channels[id];
+  if(channel){connectionWizard(channel,{api:await getApi()});return}
+  return openReference(id);
+}
+async function openReference(id) {
   await loadGuides(); ensure();
   const g = id && data.guides.find(x => x.id === id);
   if (g) { const d = doneOf(g.id); let i = 0; while (i < g.steps.length - 1 && d.has(i)) i++; cur = { id: g.id, i }; } else cur = null;
@@ -75,7 +81,8 @@ function picker(w) {
     const gs = data.guides.filter(g => g.group === k); if (!gs.length) return;
     add(w, $("h3", null, lab)); const grid = $("div", "su-g");
     gs.forEach(g => { const n = doneOf(g.id).size, c = $("div"); add(c, $("h4", null, g.title), $("div", "ra-mut", g.short), $("div", "ra-mut", "Time: " + g.time), $("div", "ra-mut", "You need: " + g.who));
-      const b = btn(n ? "Continue (" + n + "/" + g.steps.length + ")" : "Start", "pri", () => openSetup(g.id)); b.style.marginTop = "8px"; add(c, b); add(grid, c); });
+      if(channels[g.id])add(c,btn("Connection wizard","pri",()=>openSetup(g.id)));
+      const b = btn(n ? "Continue (" + n + "/" + g.steps.length + ")" : "Start", "pri", () => openReference(g.id)); b.style.marginTop = "8px"; add(c, b); add(grid, c); });
     add(w, grid);
   });
 }
@@ -105,7 +112,7 @@ function wizard(w, g) {
 }
 function render() {
   const keep = ov.scrollTop, w = $("div", "su-wrap");
-  const top = $("div", "ra-top"); add(top, $("div", "ra-mut", "Blitz setup guides")); top.firstChild.style.flex = "1"; add(top, btn("Close", "", close)); add(w, top);
+  const top = $("div", "ra-top"); add(top, $("div", "ra-mut", "ficx setup guides")); top.firstChild.style.flex = "1"; add(top, btn("Close", "", close)); add(w, top);
   const g = cur && data.guides.find(x => x.id === cur.id);
   if (g) wizard(w, g); else picker(w);
   ov.innerHTML = ""; ov.appendChild(w); ov.scrollTop = g ? 0 : keep;
@@ -118,10 +125,13 @@ export async function mountPanels() {
   defs.forEach(([pid, groups, name]) => {
     const p = document.getElementById(pid); if (!p || p.querySelector("[data-su]")) return;
     const box = $("div", "su-panel wide"); box.dataset.su = "1";
-    add(box, $("b", null, "New to this? Set up the accounts step by step"));
-    add(box, $("div", "ra-mut", "No technical knowledge needed. Follow the guide for each account, then press Connect."));
+    add(box, $("b", null, "Connection wizard"));
+    add(box, $("div", "ra-mut", "Choose a platform below or open its card for guided setup."));
     const bar = $("div", "ra-btns");
-    data.guides.filter(g => groups.includes(g.group)).forEach(g => { const n = doneOf(g.id).size; add(bar, btn(g.title + (n ? " (" + n + "/" + g.steps.length + ")" : ""), "", () => openSetup(g.id))); });
+    data.guides.filter(g => groups.includes(g.group)).forEach(g => add(bar,btn(g.title,"",()=>openSetup(g.id))));
+    if(pid==="f-socialc")for(const [id,label] of [["x","X"],["pinterest","Pinterest"],["threads","Threads"],["reddit","Reddit"],["bluesky","Bluesky"],["telegram","Telegram"]]){
+      add(bar,btn(label,"",async()=>connectionWizard(id,{api:await getApi()})));
+    }
     add(bar, btn("All setup guides", "pri", () => openSetup()));
     add(box, bar); p.insertBefore(box, p.firstChild);
   });
